@@ -147,9 +147,13 @@ describe('applyLobbyBossTransforms', () => {
       { baseX: 7, baseZ: 16 },
       { baseX: -22, baseZ: -40 },
       { baseX: 31, baseZ: -64 },
+      { baseX: -9, baseZ: 23 },
     ];
+    expect(bases).toHaveLength(LOBBY_BOSS_NPCS.length);
+    // Zuk and Duke are size 7, Vardorvis size 2, the rest size 5.
+    const sizes = [7, 5, 5, 5, 7, 2];
     LOBBY_BOSS_NPCS.forEach((boss, i) => {
-      naturalSizes[boss.npcTypeId] = i === 0 || i === 4 ? 7 : 5;
+      naturalSizes[boss.npcTypeId] = sizes[i];
       meshes[actorIdOf(boss)] = meshFigure({ ...bases[i], bottomY: 0, limbX: 300, limbZ: -300 });
     });
 
