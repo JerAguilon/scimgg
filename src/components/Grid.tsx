@@ -1044,7 +1044,7 @@ const ViewportEntityBridge: React.FC<{
       if (!isLobby) {
         const { locs } = entityContext;
         if (locs && locs.length > 0) {
-          const locType = rayFindInteractiveLoc(ray, locs);
+          const locType = rayFindInteractiveLoc(ray, locs, entityContext.locGroundZ);
           if (locType) {
             const tooltip = buildLocTooltip(locType);
             if (tooltip) {
@@ -2215,6 +2215,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     [renderedLocs, hiddenPillars],
   );
 
+  const locGroundZ = useCallback((x: number, y: number) => projection3DRef.current.groundZAt(x, y), []);
+
   const entityContext = useMemo(
     (): ViewportEntityContext => ({
       npcPosition: hasPrimaryNpc ? simulationState.primaryNpcPosition : undefined,
@@ -2223,6 +2225,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       npcId: primaryNpcTypeId,
       npcActorId: primaryNpcActorId,
       locs: interactionLocs,
+      locGroundZ,
       pickNpcs,
       attackTargetActorId: simulationState.attackTarget,
       pickGroundItems,
@@ -2237,6 +2240,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       primaryNpcTypeId,
       primaryNpcActorId,
       interactionLocs,
+      locGroundZ,
       pickNpcs,
       simulationState.attackTarget,
       pickGroundItems,
@@ -2338,7 +2342,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       }
 
       if (entityContext.locs && entityContext.locs.length > 0) {
-        const result = rayFindInteractiveLocWithCoord(ray, entityContext.locs);
+        const result = rayFindInteractiveLocWithCoord(ray, entityContext.locs, entityContext.locGroundZ);
         if (result) {
           wrappedOnTileClick(result.coord, ctrlKey);
           return true;

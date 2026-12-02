@@ -82,14 +82,43 @@ export function rayHitsNpc(ray: Ray3D, npcPos: Coordinate, npcSize: number): boo
   return rayIntersectsAABB(ray, nx, ny, AABB_FLOOR_OFFSET, nx + npcSize, ny + npcSize, NPC_AABB_HEIGHT);
 }
 
-export function rayFindInteractiveLoc(ray: Ray3D, locs: LocWithType[]): LocType | null {
-  const result = rayFindInteractiveLocWithCoord(ray, locs);
+/** Ground height (world z, tile units) at a point; locs' click boxes stand on it. */
+export type GroundZ = (x: number, y: number) => number;
+
+/**
+ * A loc's click box, standing on the terrain at the loc's footprint centre. Tile picking walks the
+ * ray down to the same terrain, so the box matches where the loc is drawn; a box at z = 0 floats
+ * above or sinks below a raised or sunken floor (the Olm room) and catches clicks on other tiles.
+ */
+function rayHitsLoc(
+  ray: Ray3D,
+  locX: number,
+  locY: number,
+  sizeX: number,
+  sizeY: number,
+  groundZ: GroundZ | undefined,
+): boolean {
+  const base = groundZ ? groundZ(locX + sizeX / 2, locY + sizeY / 2) : 0;
+  return rayIntersectsAABB(
+    ray,
+    locX,
+    locY,
+    base + AABB_FLOOR_OFFSET,
+    locX + sizeX,
+    locY + sizeY,
+    base + LOC_AABB_HEIGHT,
+  );
+}
+
+export function rayFindInteractiveLoc(ray: Ray3D, locs: LocWithType[], groundZ?: GroundZ): LocType | null {
+  const result = rayFindInteractiveLocWithCoord(ray, locs, groundZ);
   return result ? result.locType : null;
 }
 
 export function rayFindInteractiveLocWithCoord(
   ray: Ray3D,
   locs: LocWithType[],
+  groundZ?: GroundZ,
 ): { locType: LocType; coord: Coordinate } | null {
   for (const { location, locType } of locs) {
     if (location.level !== 0) continue;
@@ -103,17 +132,7 @@ export function rayFindInteractiveLocWithCoord(
     const effectiveSizeX = rotation === 1 || rotation === 3 ? locType.sizeY : locType.sizeX;
     const effectiveSizeY = rotation === 1 || rotation === 3 ? locType.sizeX : locType.sizeY;
 
-    if (
-      rayIntersectsAABB(
-        ray,
-        locX,
-        locY,
-        AABB_FLOOR_OFFSET,
-        locX + effectiveSizeX,
-        locY + effectiveSizeY,
-        LOC_AABB_HEIGHT,
-      )
-    ) {
+    if (rayHitsLoc(ray, locX, locY, effectiveSizeX, effectiveSizeY, groundZ)) {
       return { locType, coord: [locX, locY] };
     }
   }
@@ -139,6 +158,8 @@ export interface ViewportEntityContext {
    * HP Tracker by the actor's alive or dead state. `actorId` is the simulation id.
    */
   npcMenuColor?: (npcTypeId: number, actorId?: string) => string | undefined;
+  /** Terrain height under a point, so loc click boxes stand on the floor they are drawn on. */
+  locGroundZ?: GroundZ;
 }
 
 export interface TileMarkerMenuCallbacks {
@@ -728,15 +749,7 @@ function buildLocEntriesForRay(
 
     let hit: boolean;
     if (ray) {
-      hit = rayIntersectsAABB(
-        ray,
-        locX,
-        locY,
-        AABB_FLOOR_OFFSET,
-        locX + effectiveSizeX,
-        locY + effectiveSizeY,
-        LOC_AABB_HEIGHT,
-      );
+      hit = rayHitsLoc(ray, locX, locY, effectiveSizeX, effectiveSizeY, ctx.locGroundZ);
     } else if (tile) {
       const [tx, ty] = tile;
       hit = tx >= locX && tx < locX + effectiveSizeX && ty >= locY && ty < locY + effectiveSizeY;

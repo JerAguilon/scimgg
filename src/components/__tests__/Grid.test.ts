@@ -161,3 +161,33 @@ describe('interaction scenery — single-square encounters keep their own loc fi
     );
   });
 });
+
+// A loc's click box stands on the terrain under it. With the box pinned to z = 0 on a sunken
+// floor (the Olm room), a slanted camera ray over open floor in front of the Mystical barrier hit
+// the floating box: the click walked to the barrier with a red X.
+describe('interaction scenery — loc click boxes follow the terrain', () => {
+  const barrier = makeLoc(10, 10, 1, makeLocType({ name: 'Mystical barrier', actions: ['Pass'] }));
+  const sunken = (): number => -3;
+  // Crosses x = 10..11 at z = 1..0: through a box at z = 0, well above a floor at z = -3.
+  const overFloatingBox: Ray3D = { origin: { x: 8, y: 10.5, z: 3 }, direction: { x: 1, y: 0, z: -1 } };
+  // Crosses x = 10..11 at z = -2..-3: through the barrier standing on the sunken floor.
+  const atSunkenBox: Ray3D = { origin: { x: 8, y: 10.5, z: 0 }, direction: { x: 1, y: 0, z: -1 } };
+
+  it('misses a loc on a sunken floor when the ray only crosses the air above it', () => {
+    expect(rayFindInteractiveLoc(overFloatingBox, [barrier])?.name).toBe('Mystical barrier'); // the old z = 0 box
+    expect(rayFindInteractiveLoc(overFloatingBox, [barrier], sunken)).toBeNull();
+    expect(rayFindInteractiveLocWithCoord(overFloatingBox, [barrier], sunken)).toBeNull();
+    const menu = buildViewportContextMenu({
+      tile: [9, 10],
+      entityContext: { locs: [barrier], locGroundZ: sunken },
+      ray: overFloatingBox,
+      onTileClick: vi.fn(),
+    });
+    expect((menu?.entries ?? []).map((entry) => entry.target)).not.toContain('Mystical barrier');
+  });
+
+  it('hits a loc where it stands on a sunken floor', () => {
+    expect(rayFindInteractiveLoc(atSunkenBox, [barrier], sunken)?.name).toBe('Mystical barrier');
+    expect(rayFindInteractiveLocWithCoord(atSunkenBox, [barrier], sunken)?.coord).toEqual([10, 10]);
+  });
+});

@@ -311,6 +311,12 @@ export class Projection3D implements Projection2D, Camera3D {
     return getTerrainHeightInterpolated(this.terrainHeights, x, y);
   }
 
+  /** World z (tile units) of the terrain at a point, as tile picking sees it; 0 without terrain. */
+  groundZAt(x: number, y: number): number {
+    if (!this.terrainHeights) return 0;
+    return -this.getTerrainHeightInterpolated(x, y) / 128;
+  }
+
   getPlayerCenterZ(simTileX: number, simTileY: number): number {
     const terrainZ = -this.getTerrainHeightInterpolated(simTileX, simTileY) / 128;
     return terrainZ + this.getFollowHeight();
