@@ -5,6 +5,7 @@ import { GREAT_OLM_DEBUG_ACTIONS } from './commands';
 
 export const OLM_START_PHASE_KEY = 'olmStartPhase';
 export const OLM_SIDE_KEY = 'olmSide';
+export const OLM_HIGHLIGHT_ATTACKABLE_KEY = 'olmHighlightAttackable';
 
 export function buildGreatOlmControls(): EncounterControls {
   const headHp = getMonsterHp(OLM_HEAD_NPC_ID) ?? 800;
@@ -20,6 +21,7 @@ export function buildGreatOlmControls(): EncounterControls {
       olmSpecials: true,
       olmMageHandDead: false,
       olmShowFov: false,
+      [OLM_HIGHLIGHT_ATTACKABLE_KEY]: true,
       [OLM_START_PHASE_KEY]: '1',
       [OLM_SIDE_KEY]: 'east',
     },
@@ -59,6 +61,12 @@ export function buildGreatOlmControls(): EncounterControls {
         label: 'Head FOV Overlay',
         group: 'aid',
         info: 'Highlights the tiles currently inside Great Olm’s head vision cone.',
+      },
+      {
+        key: OLM_HIGHLIGHT_ATTACKABLE_KEY,
+        label: 'Attackable Highlight',
+        group: 'aid',
+        info: 'Highlights the head and claws in yellow while they can be attacked. A part rising, clenched or down is left plain.',
       },
     ],
     debugActions: GREAT_OLM_DEBUG_ACTIONS,

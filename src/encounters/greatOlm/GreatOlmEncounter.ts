@@ -84,7 +84,7 @@ import {
   olmMouthTile,
   type PrayerSphereType,
 } from './constants';
-import { buildGreatOlmControls, OLM_SIDE_KEY, OLM_START_PHASE_KEY } from './controls';
+import { buildGreatOlmControls, OLM_HIGHLIGHT_ATTACKABLE_KEY, OLM_SIDE_KEY, OLM_START_PHASE_KEY } from './controls';
 import type { GreatOlmPublicState } from './snapshot';
 
 const seedsSchema = z.object({ encounterSeed: z.number().int().min(0).max(0xffffffff) }).strict();
@@ -2080,6 +2080,7 @@ export class GreatOlmEncounter implements Encounter {
       state,
       visuals: {
         showFovOverlay: ctx.mechanics.olmShowFov === true,
+        highlightAttackableParts: ctx.mechanics[OLM_HIGHLIGHT_ATTACKABLE_KEY] !== false,
       },
     };
   }

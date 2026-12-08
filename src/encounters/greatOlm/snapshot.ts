@@ -84,4 +84,6 @@ export interface GreatOlmPublicState {
 
 export interface GreatOlmVisuals {
   readonly showFovOverlay: boolean;
+  /** Paint each part yellow while it can be hit (`olmAttackablePart`). */
+  readonly highlightAttackableParts: boolean;
 }

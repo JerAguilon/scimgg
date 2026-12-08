@@ -2,6 +2,11 @@ import type { LocWithType } from '../../cache/CacheManager';
 import { isGreatOlmSnapshot } from '../../core/encounters/snapshot';
 import type { EncounterGraphicCue } from '../../core/events/encounterVisual';
 import {
+  OLM_ATTACKABLE_HIGHLIGHT_COLOR,
+  type OlmAttackablePart,
+  olmAttackablePart,
+} from '../../encounters/greatOlm/attackableHighlight';
+import {
   buildOlmArenaConfig,
   isInOlmFov,
   OLM_ARENA_RECT,
@@ -15,7 +20,9 @@ import type { GreatOlmPublicState } from '../../encounters/greatOlm/snapshot';
 import {
   OLM_HEAD_ACTIVE_LOC_ID,
   OLM_HEAD_ACTOR_ID,
+  OLM_LEFT_CLAW_ACTIVE_LOC_ID,
   OLM_LEFT_CLAW_ACTOR_ID,
+  OLM_RIGHT_CLAW_ACTIVE_LOC_ID,
   OLM_RIGHT_CLAW_ACTOR_ID,
   OLM_SIZE,
   OLM_SPOTANIMS,
@@ -27,7 +34,7 @@ import type {
 } from '../../rs/config/loctype/LocModelLoader';
 import { LocModelType } from '../../rs/config/loctype/LocModelType';
 import { rgbToHsl } from '../../rs/util/ColorUtil';
-import type { Coordinate, SimulationState } from '../../types/simulation';
+import type { Coordinate, NpcSnapshot, SimulationState } from '../../types/simulation';
 import { DEFAULT_TILE_MARKER_WIDTH } from '../../types/tileMarkers';
 import { CLIENT_TICK_MS, GAME_TICK_MS } from '../core/animation';
 import type { Projection2D, Viewport } from '../core/camera';
@@ -43,7 +50,7 @@ import {
 } from '../environment/locPlacement';
 import { resolveSeqFrameIndex } from '../graphics/SceneObjectRenderer';
 import { getTerrainHeightInterpolated } from '../shared/renderUtils';
-import { SceneCompositor } from './SceneCompositor';
+import { type NpcHighlightDraw, SceneCompositor } from './SceneCompositor';
 import type { NpcHitTestData, RenderContext } from './types';
 
 const CLIENT_TICKS_PER_GAME_TICK = GAME_TICK_MS / CLIENT_TICK_MS;
@@ -212,6 +219,48 @@ export class OlmSceneCompositor extends SceneCompositor {
       }
       return entry;
     });
+  }
+
+  /**
+   * Attackable Highlight: each part painted yellow while a hit on it would land (`olmAttackablePart`),
+   * none while it rises or regains, is clenched, crippled or down. Painted on the part's posed model,
+   * claws included: their clickbox is a 5×5 box, but the highlight should follow the hand.
+   */
+  protected override encounterNpcHighlightDraws(
+    simulationState: SimulationState,
+    npcs: readonly NpcSnapshot[],
+  ): readonly NpcHighlightDraw[] {
+    const encounter = simulationState.encounter;
+    if (!isGreatOlmSnapshot(encounter) || !encounter.visuals.highlightAttackableParts) return [];
+    const { state } = encounter;
+    const draws: NpcHighlightDraw[] = [];
+    for (const npc of npcs) {
+      const part = olmAttackablePart(state, npc, simulationState.currentTick);
+      if (!part) continue;
+      const surface = this.resolveOlmPartSurface(state, part);
+      draws.push({
+        npc,
+        mode: 'clickbox',
+        color: OLM_ATTACKABLE_HIGHLIGHT_COLOR,
+        ...(surface ? { hitTestData: surface } : {}),
+      });
+    }
+    return draws;
+  }
+
+  /** The part's posed body model, as the head's clickbox is; undefined leaves the part's own clickbox. */
+  private resolveOlmPartSurface(state: GreatOlmPublicState, part: OlmAttackablePart): NpcHitTestData | undefined {
+    const wall = OLM_WALL_LOC_PLACEMENTS[state.side];
+    const [locId, pos, anim] =
+      part === 'head'
+        ? [OLM_HEAD_ACTIVE_LOC_ID, wall.head, state.head]
+        : part === 'leftClaw'
+          ? [OLM_LEFT_CLAW_ACTIVE_LOC_ID, wall.leftClaw, state.leftClaw]
+          : [OLM_RIGHT_CLAW_ACTIVE_LOC_ID, wall.rightClaw, state.rightClaw];
+    return (
+      this.resolveOlmPartHitTestData(state.side, locId, pos, wall.rotation, anim.seqId, anim.seqStartTick, undefined) ??
+      undefined
+    );
   }
 
   private resolveOlmClawBoxHitTestData(base: NpcHitTestData): NpcHitTestData {
