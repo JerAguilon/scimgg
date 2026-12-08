@@ -333,6 +333,15 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // Armadyl Eye: 50% energy (/w/Armadyl_crossbow § Special attack, rev 15403140); its doubled
   // accuracy and bolt chance are in `playerAttackProfileSelection.ts`.
   11785: { energyCost: 50, attackType: 'range', profile: 'armadylEye', animationId: 7552 },
+  // ZORYAS_TOME — Zorya's flow: 50% energy; its accuracy, damage and buff are in
+  // `playerAttackProfileSelection.ts` and `zoryasFlow.ts` (/w/Zorya's_tome § Special attack). Since the
+  // 1 December 2026 update it "benefits from the Longrange combat style's +2 attack range" (§ Changes).
+  // It takes the tome's speed: 3 ticks unbuffed (observed: the next cast never comes sooner), 2 while
+  // buffed attacks are stored (`zoryasFlow.ts`). TFA_HUMAN_ZORYA_TOME_SPECIAL_ATTACK (RuneLite gameval,
+  // commit 31bc6440), observed in game (community encounter recordings), as is its 50% drop. Its graphic
+  // and projectile are Zorya's flow's visuals in `weaponCombatVisuals.ts`. Counts:
+  // docs/research/fractured-archive-weapons.md.
+  34725: { energyCost: 50, attackType: 'magic', profile: 'zoryasFlow', animationId: 15140 },
   // Zaryte crossbow: Evoke, 75% energy (/w/Zaryte_crossbow § Special attack, rev 15382611). No public
   // source names a special player animation, so the ordinary shot's plays.
   26374: { energyCost: 75, attackType: 'range', profile: 'evoke' },

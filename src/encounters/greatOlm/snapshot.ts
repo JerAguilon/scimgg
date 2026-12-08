@@ -69,6 +69,8 @@ export interface GreatOlmPublicState {
   readonly shiftedAuto: boolean;
   readonly specialIndex: number;
   readonly transitionTicks: number;
+  /** Start Interlude ticks left before the opening rise. */
+  readonly interludeTicks: number;
   readonly risingTicks: number;
   readonly isComplete: boolean;
   readonly head: OlmHeadPartSnapshot;
@@ -84,4 +86,6 @@ export interface GreatOlmPublicState {
 
 export interface GreatOlmVisuals {
   readonly showFovOverlay: boolean;
+  /** Paint each part yellow while it can be hit (`olmAttackablePart`). */
+  readonly highlightAttackableParts: boolean;
 }

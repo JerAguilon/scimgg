@@ -245,14 +245,23 @@ export const WEAPON_CATEGORIES: Record<string, WeaponCategory> = {
     ],
   },
   // Module:CombatStyles (rev 15399017): 'Extending Chain Mace' is Thrust (crush, Accurate), Thrust
-  // (crush, Aggressive) and Smash (crush, Aggressive). Its style sprites are not mirrored, so its
-  // buttons show only the label.
+  // (crush, Aggressive) and Smash (crush, Aggressive), and 'Powered Book' is the Powered Staff's
+  // Accurate and Longrange (its two Accurate buttons are one style here, as for the staff). Neither
+  // category's style sprites are mirrored (the wiki's CombatStyles (powered book, *) icons are not the
+  // staff's), so their buttons show only the label.
   extending_chain_mace: {
     name: 'Extending Chain Mace',
     styles: [
       { name: 'Thrust', attackType: 'Crush', combatStyle: 'Accurate' },
       { name: 'Thrust', attackType: 'Crush', combatStyle: 'Aggressive' },
       { name: 'Smash', attackType: 'Crush', combatStyle: 'Aggressive', attackSpeed: 3 },
+    ],
+  },
+  powered_book: {
+    name: 'Powered Book',
+    styles: [
+      { name: 'Accurate', attackType: 'Magic', combatStyle: 'Accurate' },
+      { name: 'Longrange', attackType: 'Magic', combatStyle: 'Longrange' },
     ],
   },
 };
@@ -358,6 +367,9 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   33322: 'powered_staff',
   33323: 'powered_staff',
   33326: 'powered_staff',
+  // Zorya's tome, charged only (/w/Zorya's_tome, rev 15405627): CombatStyles Powered Book, speed 3,
+  // range 7. The uncharged tome cannot cast its spell and stays uncategorized.
+  34725: 'powered_book',
   // Dawnbringer (/w/Dawnbringer, rev 15235020): CombatStyles Powered Staff, speed 4, range 7.
   22516: 'powered_staff',
 

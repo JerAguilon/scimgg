@@ -84,7 +84,13 @@ import {
   olmMouthTile,
   type PrayerSphereType,
 } from './constants';
-import { buildGreatOlmControls, OLM_SIDE_KEY, OLM_START_PHASE_KEY } from './controls';
+import {
+  buildGreatOlmControls,
+  OLM_HIGHLIGHT_ATTACKABLE_KEY,
+  OLM_SIDE_KEY,
+  OLM_START_INTERLUDE_KEY,
+  OLM_START_PHASE_KEY,
+} from './controls';
 import type { GreatOlmPublicState } from './snapshot';
 
 const seedsSchema = z.object({ encounterSeed: z.number().int().min(0).max(0xffffffff) }).strict();
@@ -159,13 +165,18 @@ const OLM_AUTO_HEAL_DURATION_TICKS = 16;
 const OLM_PART_UNATTACKABLE_TICKS = 6;
 /** Last claw death to the head's fall (P1/P2). */
 const OLM_FALL_DELAY_TICKS = 4;
+/** Start Interlude: run start to the rise of a P1/P2/P3 start, time to get into position. */
+const OLM_OPENING_INTERLUDE_TICKS = 9;
 /** Head fall to the next phase's rise. */
 const OLM_FALL_TO_RISE_TICKS = 34;
 /** Length of the rise LOC animations (cache 2772 seqs 7335/7383/7350/7354), which start one tick after the rise. */
 const OLM_RISE_ANIM_TICKS = 5;
 /** Ticks between head actions; after a P2/P3 rise the first action follows the 6t unattackable window by 4t (+10t total). */
 const OLM_ACTION_INTERVAL_TICKS = 4;
-/** Phase 1 opening first head action timing (+7t after rise; 5/5 RSProx, 7/9 outside.wiki recordings, d3mGPAE2M9C0wqIw0EclVA). */
+/**
+ * Phase 1 opening first head action timing (+7t after the parts spawn, a tick after they become attackable at +6;
+ * 5/5 RSProx, 7/9 outside.wiki recordings, d3mGPAE2M9C0wqIw0EclVA).
+ */
 const OLM_P1_FIRST_ACTION_TICKS = 7;
 /** Prayer Sphere flight time in solo (6 ticks / 180 cycles; RSProx captures + https://oldschool.runescape.wiki/w/Great_Olm#Standard_Attacks). */
 const OLM_PRAYER_SPHERE_DELAY_TICKS = 6;
@@ -381,6 +392,9 @@ export class GreatOlmEncounter implements Encounter {
   private startPhaseOption: OlmPhase = 1;
   private sidePreference: OlmSidePreference = 'east';
   private startWithMageHandDead = false;
+  private startWithInterlude = false;
+  /** Unkillable Hands: claws refill every tick and a hit never takes them below 1 HP. */
+  private infiniteClawHp = false;
 
   // Encounter state
   private phase: OlmPhase = 1;
@@ -397,6 +411,8 @@ export class GreatOlmEncounter implements Encounter {
   private lastAutoStyle: 'magic' | 'range' = 'magic';
 
   private transitionTicks = 0;
+  /** Start Interlude ticks left before the opening rise; no part is on the wall meanwhile. */
+  private interludeTicks = 0;
   private risingTicks = 0;
   private isComplete = false;
 
@@ -464,7 +480,7 @@ export class GreatOlmEncounter implements Encounter {
   }
 
   getArenaConfig(): ArenaConfig {
-    return buildOlmArenaConfig(this.transitionTicks > 0 ? null : this.side);
+    return buildOlmArenaConfig(this.transitionTicks > 0 || this.interludeTicks > 0 ? null : this.side);
   }
 
   refineArenaConfig(): ArenaConfig {
@@ -501,6 +517,7 @@ export class GreatOlmEncounter implements Encounter {
     this.startPhaseOption = parseStartPhase(mechanics[OLM_START_PHASE_KEY]);
     this.sidePreference = parseSidePreference(mechanics[OLM_SIDE_KEY]);
     this.startWithMageHandDead = mechanics.olmMageHandDead === true;
+    this.startWithInterlude = mechanics[OLM_START_INTERLUDE_KEY] !== false;
 
     this.random = mulberry32(this.encounterSeed);
     this.outcome = { phase: 'active' };
@@ -518,18 +535,17 @@ export class GreatOlmEncounter implements Encounter {
   }
 
   createNpcs(): NpcActor[] {
+    if (this.interludeTicks > 0) return [];
     return this.buildWallNpcs(this.phase !== 'head', this.phase !== 'head' && !this.startWithMageHandDead, 0);
   }
 
   private buildWallNpcs(includeLeftClaw: boolean, includeRightClaw: boolean, addedTick: number): NpcActor[] {
     const spawns = OLM_NPC_SPAWNS[this.side];
-    const actors = [createOlmHeadActor({ position: spawns.head, facingAngle: spawns.facingAngle, addedTick })];
-    if (includeLeftClaw) {
-      actors.push(createOlmLeftClawActor({ position: spawns.leftClaw, facingAngle: spawns.facingAngle, addedTick }));
-    }
-    if (includeRightClaw) {
-      actors.push(createOlmRightClawActor({ position: spawns.rightClaw, facingAngle: spawns.facingAngle, addedTick }));
-    }
+    const targetableFromTick = this.risingTicks > 0 ? addedTick + this.risingTicks : undefined;
+    const options = { facingAngle: spawns.facingAngle, addedTick, targetableFromTick };
+    const actors = [createOlmHeadActor({ ...options, position: spawns.head })];
+    if (includeLeftClaw) actors.push(createOlmLeftClawActor({ ...options, position: spawns.leftClaw }));
+    if (includeRightClaw) actors.push(createOlmRightClawActor({ ...options, position: spawns.rightClaw }));
     return actors;
   }
 
@@ -587,12 +603,42 @@ export class GreatOlmEncounter implements Encounter {
     this.lastAutoStyle = this.random() < 0.5 ? 'magic' : 'range';
 
     this.transitionTicks = 0;
+    this.interludeTicks = 0;
     this.risingTicks = 0;
     this.isComplete = false;
 
     this.resetCooldowns();
     this.clearAllHazardState();
     this.initPartStatesForPhase(tick, this.startWithMageHandDead);
+    if (this.phase === 'head') return;
+    if (this.startWithInterlude) {
+      this.beginOpeningInterlude(tick);
+    } else if (this.phase === 1) {
+      // P1 opens like a P2/P3 rise.
+      this.hidePartsBelowWall(tick);
+      this.risingTicks = OLM_PART_UNATTACKABLE_TICKS;
+    }
+  }
+
+  /**
+   * Start Interlude: the walls stay empty until the parts rise. A P2/P3 start keeps the falling
+   * crystal waves of the transition it stands in for, ending on the rise as they do there.
+   */
+  private beginOpeningInterlude(tick: number): void {
+    this.hidePartsBelowWall(tick);
+    this.interludeTicks = OLM_OPENING_INTERLUDE_TICKS;
+    if (this.phase !== 1) {
+      const riseTick = tick + OLM_OPENING_INTERLUDE_TICKS;
+      const firstWave =
+        tick + (OLM_OPENING_INTERLUDE_TICKS % OLM_CRYSTAL_WAVE_INTERVAL_TICKS || OLM_CRYSTAL_WAVE_INTERVAL_TICKS);
+      this.crystalWaves = { nextTick: firstWave, endTick: riseTick, single: true };
+    }
+  }
+
+  private hidePartsBelowWall(tick: number): void {
+    this.setPartIdleAnim(this.headAnim, OLM_SEQS.headNormal.hidden, tick);
+    this.setPartIdleAnim(this.leftClawAnim, OLM_SEQS.leftClaw.hidden, tick);
+    if (this.rightClawState === 'active') this.setPartIdleAnim(this.rightClawAnim, OLM_SEQS.rightClaw.hidden, tick);
   }
 
   private resetCooldowns(): void {
@@ -694,7 +740,7 @@ export class GreatOlmEncounter implements Encounter {
         return { kind: 'heal', amount: Math.abs(damage) };
       }
       const adjusted = style === 'melee' ? damage : Math.floor(damage / 3);
-      return { kind: 'damage', damage: adjusted };
+      return { kind: 'damage', damage: this.clampClawDamage(target, adjusted) };
     }
 
     if (target.id === OLM_RIGHT_CLAW_ACTOR_ID) {
@@ -702,10 +748,28 @@ export class GreatOlmEncounter implements Encounter {
         return { kind: 'damage', damage: 0, blockStatDrains: true };
       }
       const adjusted = style === 'magic' ? damage : Math.floor(damage / 3);
-      return { kind: 'damage', damage: adjusted };
+      return { kind: 'damage', damage: this.clampClawDamage(target, adjusted) };
     }
 
     return { kind: 'damage', damage };
+  }
+
+  private clampClawDamage(target: Readonly<NpcActor>, damage: number): number {
+    if (!this.infiniteClawHp) return damage;
+    return Math.max(0, Math.min(damage, target.vitals.hp - 1));
+  }
+
+  /** Unkillable Hands: top living claws back up to full HP. */
+  private refillClaws(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): void {
+    this.infiniteClawHp = mechanics.olmInfiniteClawHp === true;
+    if (!this.infiniteClawHp) return;
+    for (const [id, state] of [
+      [OLM_LEFT_CLAW_ACTOR_ID, this.leftClawState],
+      [OLM_RIGHT_CLAW_ACTOR_ID, this.rightClawState],
+    ] as const) {
+      const npc = ctx.world.getNpc(id);
+      if (npc?.alive && state !== 'defeated') npc.vitals.hp = npc.vitals.maxHp;
+    }
   }
 
   onPlayerAttackResolved(info: EncounterPlayerAttackInfo, _ctx: EncounterPlayerAttackResolvedContext): void {
@@ -775,6 +839,7 @@ export class GreatOlmEncounter implements Encounter {
 
     const damages: EnvironmentalDamage[] = [];
     const visuals = createVisualBatch();
+    this.refillClaws(ctx, mechanics);
 
     // Advance one-shot LOC animations back to idle when their window finishes.
     this.tickPartAnimReturn(this.headAnim, ctx.tick);
@@ -810,13 +875,18 @@ export class GreatOlmEncounter implements Encounter {
       } else if (this.transitionTicks === 0) {
         this.completePhaseTransition(ctx);
       }
+    } else if (this.interludeTicks > 0) {
+      this.interludeTicks--;
+      if (this.interludeTicks === 0) this.riseParts(ctx);
     } else if (this.risingTicks > 0) {
       this.risingTicks--;
       if (this.risingTicks === OLM_PART_UNATTACKABLE_TICKS - 1) {
         this.startRiseAnimations(ctx);
       }
       if (this.risingTicks === 0) {
-        this.headActionTimer = OLM_ACTION_INTERVAL_TICKS;
+        // P1 acts the tick after its parts become attackable; a P2/P3 rise waits a full action gap.
+        this.headActionTimer =
+          this.phase === 1 ? OLM_P1_FIRST_ACTION_TICKS - OLM_PART_UNATTACKABLE_TICKS : OLM_ACTION_INTERVAL_TICKS;
       }
     } else {
       this.headActionTimer--;
@@ -947,6 +1017,7 @@ export class GreatOlmEncounter implements Encounter {
     this.clearAllHazardState();
     this.resetCooldowns();
     this.transitionTicks = 0;
+    this.interludeTicks = 0;
     this.risingTicks = 0;
     this.isComplete = false;
     this.phase = targetPhase;
@@ -1701,7 +1772,19 @@ export class GreatOlmEncounter implements Encounter {
     this.prayerSphereCooldown = 0;
     this.lifeSiphonCooldown = 0;
 
-    // Evict player from the newly occupied wall alcove if they stood in it during transition.
+    this.headState = 'active';
+    this.leftClawState = 'active';
+    this.rightClawState = 'active';
+    this.resetClawTimers();
+    this.riseParts(ctx);
+  }
+
+  /**
+   * The parts spawn below the wall, unattackable for {@link OLM_PART_UNATTACKABLE_TICKS}, and their
+   * rise animations start a tick later (`startRiseAnimations`).
+   */
+  private riseParts(ctx: EncounterContext): void {
+    // Evict player from the newly occupied wall alcove if they stood in it while the wall was empty.
     const playerPos = this.livePlayerPos(ctx);
     const blockedAlcove: Coordinate = this.side === 'east' ? [38, 48] : [27, 40];
     if (playerPos[0] === blockedAlcove[0] && playerPos[1] === blockedAlcove[1]) {
@@ -1709,44 +1792,9 @@ export class GreatOlmEncounter implements Encounter {
       ctx.teleportPlayer([safeX, blockedAlcove[1]], ctx.world.getPlayer()?.facing ?? 0);
     }
 
-    this.headState = 'active';
-    this.leftClawState = 'active';
-    this.rightClawState = 'active';
-    this.resetClawTimers();
-
-    // Still below the wall until the rise animations start next tick.
-    this.setPartIdleAnim(this.headAnim, OLM_SEQS.headNormal.hidden, ctx.tick);
-    this.setPartIdleAnim(this.leftClawAnim, OLM_SEQS.leftClaw.hidden, ctx.tick);
-    this.setPartIdleAnim(this.rightClawAnim, OLM_SEQS.rightClaw.hidden, ctx.tick);
-
-    const spawns = OLM_NPC_SPAWNS[this.side];
-    const targetableFromTick = ctx.tick + OLM_PART_UNATTACKABLE_TICKS;
-    ctx.spawnNpc(
-      createOlmHeadActor({
-        position: spawns.head,
-        facingAngle: spawns.facingAngle,
-        addedTick: ctx.tick,
-        targetableFromTick,
-      }),
-    );
-    ctx.spawnNpc(
-      createOlmLeftClawActor({
-        position: spawns.leftClaw,
-        facingAngle: spawns.facingAngle,
-        addedTick: ctx.tick,
-        targetableFromTick,
-      }),
-    );
-    ctx.spawnNpc(
-      createOlmRightClawActor({
-        position: spawns.rightClaw,
-        facingAngle: spawns.facingAngle,
-        addedTick: ctx.tick,
-        targetableFromTick,
-      }),
-    );
-
+    this.hidePartsBelowWall(ctx.tick);
     this.risingTicks = OLM_PART_UNATTACKABLE_TICKS;
+    for (const npc of this.buildWallNpcs(true, this.rightClawState === 'active', ctx.tick)) ctx.spawnNpc(npc);
     this.reinstallArenaConfig();
   }
 
@@ -2117,6 +2165,7 @@ export class GreatOlmEncounter implements Encounter {
       shiftedAuto: this.shiftedAuto,
       specialIndex: this.specialIndex,
       transitionTicks: this.transitionTicks,
+      interludeTicks: this.interludeTicks,
       risingTicks: this.risingTicks,
       isComplete: this.isComplete,
       head: {
@@ -2168,6 +2217,7 @@ export class GreatOlmEncounter implements Encounter {
       state,
       visuals: {
         showFovOverlay: ctx.mechanics.olmShowFov === true,
+        highlightAttackableParts: ctx.mechanics[OLM_HIGHLIGHT_ATTACKABLE_KEY] !== false,
       },
     };
   }

@@ -10,6 +10,7 @@ import { type GameEvent, isCoreEvent } from '../../../events/types';
 import { WorldState } from '../../../WorldState';
 import { CombatSystem } from '../../CombatSystem';
 import { nextAscensionCrossbowSide } from '../ascensionCrossbows';
+import { projectFirstPartyPlayerAttack } from '../firstPartyPlayerAttack';
 import {
   obligatorDamageRolls,
   obligatorLargeTargetBonus,
@@ -19,19 +20,24 @@ import {
   selectObligatorPierceTargets,
 } from '../obligator';
 import type { PlayerAutoAttackDeps } from '../PlayerAutoAttackSystem';
-import { processPlayerAutoAttack } from '../PlayerAutoAttackSystem';
+import { processPlayerAutoAttack, resolvePlayerAttackParams } from '../PlayerAutoAttackSystem';
+import { afterZoryasTomeAttack, tickZoryasFlowExpiry, type ZoryasFlowState } from '../zoryasFlow';
 import { baselineNpc, baselinePlayer } from './playerAttackActors';
 
 // Real categories, ranges, timings, profiles and launch: each weapon's whole attack.
 const OBLIGATOR = 34715;
+const ZORYAS_TOME = 34725;
 const ASCENSION_CROSSBOWS = 34681;
 const DIAMOND_ASCENSION_BOLTS_E = 34696;
 const THRUST = 0;
 const SMASH = 2;
+const TOME_ACCURATE = 0;
+const TOME_LONGRANGE = 1;
 const TICK = 10;
 /** Each weapon's cache speed and range; nothing else matters to these flows. */
 const WEAPON_STATS: Readonly<Record<number, EquipmentStats>> = {
   [OBLIGATOR]: { ...createEmptyStats(), attackCrush: 120, meleeStrength: 40, attackSpeed: 5, attackRange: 1 },
+  [ZORYAS_TOME]: { ...createEmptyStats(), attackMagic: 45, magicDamage: 15, attackSpeed: 3, attackRange: 7 },
   [ASCENSION_CROSSBOWS]: {
     ...createEmptyStats(),
     attackRanged: 34,
@@ -67,6 +73,7 @@ function fixture(
     readonly position?: [number, number];
     readonly styleIndex?: number;
     readonly encounterRules?: EncounterEngineRules;
+    readonly random?: () => number;
   } = {},
 ) {
   setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
@@ -90,7 +97,7 @@ function fixture(
     // The cache's +58 ranged strength for the bolts; nothing else is looked up.
     lookupItemStats: (itemId) => (itemId === DIAMOND_ASCENSION_BOLTS_E ? DIAMOND_ASCENSION_BOLT_STATS : null),
     // 0 lands every accuracy roll.
-    random: () => 0,
+    random: options.random ?? (() => 0),
   };
   deps.tickEvents.setTick(TICK);
   /** Attacks on `tick`, the first one the cooldown allows when omitted. */
@@ -210,6 +217,121 @@ describe('Obligator', () => {
     player.selectedAttackStyleIndex = THRUST;
     fire();
     expect(deps.combatSystem.getNextAttackTick(player.id)).toBe(TICK + 3 + 5);
+  });
+});
+
+describe("Zorya's tome", () => {
+  it('stores three buffed attacks on an accurate special, spending one on every cast while buffed, up to five, for 30 seconds', () => {
+    let state: ZoryasFlowState | undefined = afterZoryasTomeAttack(undefined, 100, {
+      isSpecialAttack: true,
+      successful: true,
+    });
+    expect(state).toEqual({ attacks: 3, expiresTick: 150 });
+    state = afterZoryasTomeAttack(state, 102, { isSpecialAttack: false, successful: false });
+    expect(state).toEqual({ attacks: 2, expiresTick: 152 });
+    // A landed special while buffed spends one and adds three, capped at five.
+    expect(afterZoryasTomeAttack(state, 104, { isSpecialAttack: true, successful: true })).toEqual({
+      attacks: 4,
+      expiresTick: 154,
+    });
+    expect(
+      afterZoryasTomeAttack({ attacks: 5, expiresTick: 150 }, 104, { isSpecialAttack: true, successful: true }),
+    ).toEqual({ attacks: 5, expiresTick: 154 });
+    // A missed special while buffed still spends one; while unbuffed it changes nothing.
+    expect(afterZoryasTomeAttack(state, 104, { isSpecialAttack: true, successful: false })).toEqual({
+      attacks: 1,
+      expiresTick: 154,
+    });
+    expect(afterZoryasTomeAttack(undefined, 104, { isSpecialAttack: true, successful: false })).toBeUndefined();
+    expect(tickZoryasFlowExpiry(state, 151)).toBe(state);
+    expect(tickZoryasFlowExpiry(state, 152)).toBeUndefined();
+    expect(
+      afterZoryasTomeAttack({ attacks: 1, expiresTick: 150 }, 110, { isSpecialAttack: false, successful: true }),
+    ).toBeUndefined();
+  });
+
+  /**
+   * Casts with the tome, a special where `specs` says so, missing where `misses` says so, and returns
+   * the gap before each next cast.
+   */
+  const castGaps = (plan: readonly ('spec' | 'cast')[], misses: ReadonlySet<number> = new Set()) => {
+    let cast = 0;
+    const { player, deps, fire } = fixture(ZORYAS_TOME, [npc('primary', [10, 9])], {
+      styleIndex: TOME_ACCURATE,
+      encounterRules: { validateAttack: () => (misses.has(cast) ? false : null) },
+    });
+    const gaps: number[] = [];
+    for (; cast < plan.length; cast++) {
+      player.specialAttack = { ...player.specialAttack, energy: 100 };
+      player.isSpecialAttackActive = plan[cast] === 'spec';
+      const tick = deps.combatSystem.getNextAttackTick(player.id) ?? TICK;
+      fire(tick);
+      gaps.push((deps.combatSystem.getNextAttackTick(player.id) ?? Number.NaN) - tick);
+    }
+    return { gaps, player };
+  };
+
+  it('buffs the next three casts after a landed Zorya\u2019s flow, which attack every 2 ticks', () => {
+    const { gaps, player } = castGaps(['spec', 'cast', 'cast', 'cast', 'cast']);
+    expect(gaps).toEqual([3, 2, 2, 2, 3]);
+    expect(player.zoryasFlow).toBeUndefined();
+  });
+
+  // Reported patterns: two landed specials are a 3-tick cast then six 2-tick casts (15 ticks), the
+  // wiki's "next five attacks" after the second special.
+  it('gives two landed specials in a row a 3-tick cast, a 2-tick special and five buffed casts', () => {
+    const { gaps } = castGaps(['spec', 'spec', 'cast', 'cast', 'cast', 'cast', 'cast', 'cast']);
+    expect(gaps).toEqual([3, 2, 2, 2, 2, 2, 2, 3]);
+  });
+
+  it('spends a buffed attack on a second special that misses: 3, then three 2-tick casts', () => {
+    const { gaps } = castGaps(['spec', 'spec', 'cast', 'cast', 'cast'], new Set([1]));
+    expect(gaps).toEqual([3, 2, 2, 2, 3]);
+  });
+
+  it('stores nothing when Zorya\u2019s flow misses unbuffed, so a landed second special is a single one', () => {
+    const { gaps } = castGaps(['spec', 'spec', 'cast', 'cast', 'cast', 'cast'], new Set([0]));
+    expect(gaps).toEqual([3, 3, 2, 2, 2, 3]);
+  });
+
+  // floor(Magic / 3) - 10 would go negative below 30 Magic.
+  it.each([1, 20, 29])("gives Zorya's tome no negative max hit at %i Magic", (magic) => {
+    const { player, world, fire } = fixture(ZORYAS_TOME, [npc('primary', [10, 9])]);
+    player.stats.magic = { current: magic, max: 99 };
+
+    fire();
+    const projection = projectFirstPartyPlayerAttack({
+      player,
+      target: npc('primary', [10, 9]),
+      formulaStyle: 'magic',
+      resources: { kind: 'none', source: 'none' },
+      attackSpeedTicks: 3,
+      delivery: { style: 'magic', attackKind: 'magic_shadow', impactDelayTicks: 2 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      manualCast: false,
+      isSpecialAttack: false,
+      standardAccuracyMode: 'single_roll',
+      lookupItemStats: () => null,
+    });
+
+    // A landed cast still deals the magic minimum of 1.
+    expect(
+      world.pendingHits.map(({ accuracySucceeded, rolledDamage }) => ({ accuracySucceeded, rolledDamage })),
+    ).toEqual([{ accuracySucceeded: true, rolledDamage: 1 }]);
+    expect(projection).toMatchObject({ baseMaxHit: 0, profileMaxHit: 0, maxHit: 1 });
+    expect(projection?.expectedRolledDamagePerAttack).toBeCloseTo(projection?.accuracy ?? Number.NaN, 9);
+  });
+
+  // /w/Zorya's_tome § Changes, 1 December 2026: "Zorya's flow now benefits from the Longrange combat
+  // style's +2 attack range."
+  it('casts Zorya\u2019s flow from 9 tiles on Longrange', () => {
+    const { player, deps, fire, started } = fixture(ZORYAS_TOME, [npc('primary', [10, 14])], {
+      styleIndex: TOME_LONGRANGE,
+    });
+    expect(resolvePlayerAttackParams(player, deps).attackRange).toBe(9);
+    player.isSpecialAttackActive = true;
+    expect(started(fire())).toMatchObject({ targetId: 'primary', usingSpecialAttack: true });
+    expect(player.specialAttack.energy).toBe(50);
   });
 });
 

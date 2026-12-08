@@ -32,6 +32,13 @@ import { isolatedScytheMaximumFractions, isScythe, type ScytheMaximumFractions }
 import { SOULREAPER_MAX_STACKS } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
 import { isTwinflameDoubleCast, isTwinflameStaff, TWINFLAME_ACCURACY, TWINFLAME_SECOND_HIT } from './twinflame';
+import {
+  ZORYAS_FLOW_ACCURACY,
+  ZORYAS_FLOW_DAMAGE,
+  ZORYAS_FLOW_STACKED_ACCURACY,
+  ZORYAS_FLOW_STACKED_DAMAGE,
+  ZORYAS_TOME_ID,
+} from './zoryasFlow';
 
 const DUAL_MACUAHUITL_IDS: ReadonlySet<number> = new Set([28997, 29850]);
 const SCORCHING_BOW_IDS: ReadonlySet<number> = new Set([29591]);
@@ -392,6 +399,8 @@ export type PlayerAttackProfileSelectionInput = {
   readonly obligatorRangeTiles?: number | undefined;
   /** This target's shares of a Scythe swing after secondary targets have been selected. */
   readonly scytheMaximumFractions?: ScytheMaximumFractions | undefined;
+  /** Whether Zorya's flow has buffed attacks stored (`zoryasFlow.ts`). */
+  readonly zoryasFlowActive?: boolean | undefined;
 };
 
 export function selectPlayerAttackProfile(selection: PlayerAttackProfileSelectionInput): PlayerAttackProfile | null {
@@ -503,6 +512,9 @@ function selectBasePlayerAttackProfile(input: PlayerAttackProfileSelectionInput)
       : ordinaryProfileWithModifiers(input);
   }
   if (input.weaponId === DAWNBRINGER_ID) return dawnbringerOrdinaryProfile(input);
+  if (input.weaponId === ZORYAS_TOME_ID && input.zoryasFlowActive === true) {
+    return zoryasTomeProfile(input, ZORYAS_FLOW_ACCURACY, ZORYAS_FLOW_DAMAGE);
+  }
   if (isObligator(input.weaponId) && input.weaponMotion === 'thrust' && input.formulaStyle === 'melee_crush') {
     return obligatorThrustProfile(input);
   }
@@ -592,6 +604,10 @@ function selectSpecialAttackProfile(input: PlayerAttackProfileSelectionInput): P
       return sweepProfile(input.targetSize);
     case 'pulsate':
       return PULSATE_PROFILE;
+    case 'zoryasFlow':
+      return input.zoryasFlowActive === true
+        ? zoryasTomeProfile(input, ZORYAS_FLOW_STACKED_ACCURACY, ZORYAS_FLOW_STACKED_DAMAGE)
+        : zoryasTomeProfile(input, ZORYAS_FLOW_ACCURACY, ZORYAS_FLOW_DAMAGE);
   }
 }
 
@@ -909,6 +925,26 @@ function enchantedBoltProc(
     };
   }
   return {};
+}
+
+/**
+ * A Zorya's tome cast with Zorya's flow's increases (`zoryasFlow.ts`) on the attack roll and the max
+ * hit, after every gear bonus, as a bolt special's are.
+ */
+function zoryasTomeProfile(
+  input: PlayerAttackProfileSelectionInput,
+  accuracy: FormulaRatio,
+  damage: FormulaRatio,
+): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  return {
+    kind: 'singleHit',
+    maxHit: toMaxHitProfile([...stages.maxHitStages, damage]),
+    hit: {
+      accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, accuracy] },
+      damage: { kind: 'uniformToMaxHit' },
+    },
+  };
 }
 
 /**

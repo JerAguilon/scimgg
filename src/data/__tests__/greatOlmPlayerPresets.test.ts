@@ -226,6 +226,7 @@ describe('Great Olm tile packs', () => {
       'great_olm_standard_east',
       'great_olm_standard_west',
       'great_olm_shadow',
+      'great_olm_mage_12_0_7_1',
     ]);
     expect(packs.filter((pack) => pack.defaultActive).map((pack) => pack.id)).toEqual(['great_olm_runelite_standard']);
     for (const pack of packs) expect(pack.link, `${pack.id} link`).toMatch(/^https:\/\//);
@@ -265,6 +266,8 @@ describe('Great Olm tile packs', () => {
       'great_olm_runelite_5_tick_mage 38,48',
       'great_olm_shadow 27,40',
       'great_olm_shadow 38,48',
+      'great_olm_mage_12_0_7_1 27,40',
+      'great_olm_mage_12_0_7_1 38,48',
     ]);
   });
 

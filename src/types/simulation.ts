@@ -59,6 +59,12 @@ export interface MechanicsConfig {
   olmSpecials?: boolean;
   olmMageHandDead?: boolean;
   olmShowFov?: boolean;
+  /** Great Olm: paint the head and claws yellow while they can be hit (on when unset). */
+  olmHighlightAttackable?: boolean;
+  /** Great Olm: claws never die; hits still land, splat and turn the head. */
+  olmInfiniteClawHp?: boolean;
+  /** Great Olm: a P1/P2/P3 start waits 9 ticks with empty walls before the rise (on when unset). */
+  olmStartInterlude?: boolean;
   /**
    * Death Charge pays out on two kills per cast instead of one. In OSRS this is the **rite of
    * vile transference**, a permanent account unlock rather than anything carried into the fight,
@@ -118,6 +124,9 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'olmSpecials',
   'olmMageHandDead',
   'olmShowFov',
+  'olmHighlightAttackable',
+  'olmInfiniteClawHp',
+  'olmStartInterlude',
 ] as const;
 
 export const BOOLEAN_MECHANICS_KEY_SET: ReadonlySet<string> = new Set(BOOLEAN_MECHANICS_KEYS);

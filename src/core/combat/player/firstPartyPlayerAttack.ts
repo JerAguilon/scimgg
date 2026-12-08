@@ -25,6 +25,7 @@ import { selectPlayerAttackProfile } from './playerAttackProfileSelection';
 import type { ScytheMaximumFractions } from './scythe';
 import { soulreaperStackCount, soulreaperStrengthBonusPercent } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
+import { hasZoryasFlow } from './zoryasFlow';
 
 export type FirstPartyPlayerAttackInput = {
   readonly player: Readonly<
@@ -39,7 +40,7 @@ export type FirstPartyPlayerAttackInput = {
       | 'combatTimers'
     >
   > &
-    Readonly<Partial<Pick<PlayerActor, 'id' | 'vitals' | 'soulreaper'>>>;
+    Readonly<Partial<Pick<PlayerActor, 'id' | 'vitals' | 'soulreaper' | 'zoryasFlow'>>>;
   readonly target: Readonly<Pick<NpcActor, 'size' | 'npcTypeId' | 'formulaStats' | 'debuffs'>> &
     Readonly<Partial<Pick<NpcActor, 'vitals' | 'defenceDrainFloor' | 'lastDamagedBy' | 'incomingHitCap'>>>;
   readonly formulaStyle: CombatFormulaStyle;
@@ -211,6 +212,7 @@ export function planFirstPartyPlayerAttack(
     weaponMotion: obligatorMotion(input.player.equipment.weapon, input.player.selectedAttackStyleIndex),
     obligatorRangeTiles: input.obligatorRangeTiles,
     scytheMaximumFractions,
+    zoryasFlowActive: hasZoryasFlow(input.player.zoryasFlow),
   });
   if (profile === null) return null;
 

@@ -78,7 +78,9 @@ export interface EngineRunBootstrap {
 // Version 24: Revitalisation (+), Prayer enhance (+) (a new timed prayer restore) and Xeric's aid (+)
 // take effect when drunk, and their last dose leaves no vial; an imported setup could already carry
 // these ids, which did nothing before. Overload (+) is unchanged. Version 23 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 24;
+// Version 25: Zorya's tome attacks (its cast, Zorya's flow and the 2-tick buffed casts) where it was
+// unarmed before, and any teleport clears the stored buffed attacks. Version 24 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 25;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

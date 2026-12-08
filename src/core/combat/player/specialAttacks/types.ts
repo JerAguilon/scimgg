@@ -127,7 +127,8 @@ export type SpecialAttackProfileKey =
   | 'division'
   | 'backstab'
   | 'sweep'
-  | 'pulsate';
+  | 'pulsate'
+  | 'zoryasFlow';
 
 export interface SpecialAttackDef {
   /** Power of Death is activated by the toggle, not by an attack. */

@@ -3,14 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID } from '../../../npcs/olm/constants';
 import type { PlayerEquipment } from '../../../rs/model/PlayerModelLoader';
 import type { Coordinate } from '../../../types/simulation';
-import { createOlmTestEngine } from './olmTestHelpers';
+import { createOlmTestEngine, waitForOpeningRise } from './olmTestHelpers';
 
 const SHADOW_GEAR: PlayerEquipment = { weapon: 27275, head: 21018, body: 21021, legs: 21024, amulet: 12002 };
 
 function attack(side: 'east' | 'west', from: Coordinate, target: string): Coordinate {
-  const engine = createOlmTestEngine(from, { olmSide: side, olmStartPhase: '1', olmAttacks: false }, 202);
+  const engine = createOlmTestEngine(
+    from,
+    { olmSide: side, olmStartPhase: '1', olmStartInterlude: false, olmAttacks: false },
+    202,
+  );
   engine.setEquipment(SHADOW_GEAR);
   engine.setSelectedAttackStyleIndex(0);
+  waitForOpeningRise(engine, from);
   engine.setAttackTarget(target);
   for (let i = 0; i < 3; i++) engine.advanceTick(from);
   return [...engine.getState().playerPosition] as Coordinate;

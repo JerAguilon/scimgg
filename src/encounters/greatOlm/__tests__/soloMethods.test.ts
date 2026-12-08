@@ -10,7 +10,7 @@ import {
 import type { PlayerEquipment } from '../../../rs/model/PlayerModelLoader';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
 import { OLM_EAST_ALCOVE, OLM_WEST_ALCOVE, type OlmHeadDirection } from '../constants';
-import { createOlmTestEngine, olmState } from './olmTestHelpers';
+import { createOlmTestEngine, olmState, waitForOpeningRise } from './olmTestHelpers';
 
 const TRIDENT_GEAR: PlayerEquipment = { weapon: 12899, head: 21018, body: 21021, legs: 21024, amulet: 12002 };
 const SANG_GEAR: PlayerEquipment = {
@@ -253,7 +253,7 @@ function runMage30(
 
   const session = startSoloOlmSession(
     tiles.pinky,
-    { olmSide: side, olmStartPhase: '1', olmAttacks: true, olmSpecials: true },
+    { olmSide: side, olmStartPhase: '1', olmStartInterlude: false, olmAttacks: true, olmSpecials: true },
     options.equipment ?? SANG_GEAR,
     { seed: options.seed ?? 3001, prepotOverload: options.prepotOverload ?? true },
   );
@@ -371,6 +371,7 @@ function runEastMelee41(
     {
       olmSide: 'east',
       olmStartPhase: '1',
+      olmStartInterlude: false,
       olmMageHandDead: true,
       olmAttacks: true,
       olmSpecials: true,
@@ -450,9 +451,15 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
     ['Trident of the Swamp (12899)', TRIDENT_GEAR],
     ['Sanguinesti staff (22323)', SANG_GEAR],
   ])('drags from Pinky [37, 38] to [37, 40] on Accurate (range 7) when clicking Mage hand with %s', (_label, gear) => {
-    const engine = setupSoloEngine([37, 38], { olmSide: 'east', olmStartPhase: '1', olmAttacks: false }, gear, 100);
+    const engine = setupSoloEngine(
+      [37, 38],
+      { olmSide: 'east', olmStartPhase: '1', olmStartInterlude: false, olmAttacks: false },
+      gear,
+      100,
+    );
     expect(engine.getState().selectedAttackStyleIndex).toBe(0);
 
+    waitForOpeningRise(engine, [37, 38]);
     engine.setAttackTarget(OLM_RIGHT_CLAW_ACTOR_ID);
     engine.advanceTick([37, 38]);
     expect(engine.getState().playerPosition).toEqual([37, 40]);
@@ -595,7 +602,12 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
   });
 
   it('validates 12:0 East Shadow cycle reaching the walkable West alcove [27, 40]', () => {
-    const engine = setupSoloEngine([31, 38], { olmSide: 'east', olmStartPhase: '1' }, SHADOW_GEAR, 202);
+    const engine = setupSoloEngine(
+      [31, 38],
+      { olmSide: 'east', olmStartPhase: '1', olmStartInterlude: false },
+      SHADOW_GEAR,
+      202,
+    );
     // Ticks 1..6 stand at [31, 38] (s = +6); tick 7 Band 3 turns MIDDLE -> RIGHT before Band 4 starts running north to [34, 50].
     for (let i = 0; i < 6; i++) engine.advanceTick([31, 38]);
     engine.advanceTick([34, 50]);
@@ -639,7 +651,12 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
   });
 
   it('validates 8:1 West Shadow cycle reaching the walkable East alcove [38, 48]', () => {
-    const engine = setupSoloEngine([33, 50], { olmSide: 'west', olmStartPhase: '1' }, SHADOW_GEAR, 203);
+    const engine = setupSoloEngine(
+      [33, 50],
+      { olmSide: 'west', olmStartPhase: '1', olmStartInterlude: false },
+      SHADOW_GEAR,
+      203,
+    );
     for (let i = 0; i < 6; i++) engine.advanceTick([33, 50]);
     // Tick 7 Band 3 sees [33, 50] -> turns MIDDLE -> RIGHT before running to East alcove [38, 48].
     engine.advanceTick(OLM_EAST_ALCOVE);
@@ -686,7 +703,7 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
   it('validates 2:0 Head Phase ranged running against Great Olm Head (7554) with Twisted bow', () => {
     const engine = setupSoloEngine(
       [33, 50],
-      { olmSide: 'east', olmStartPhase: 'head', olmSpecials: false },
+      { olmSide: 'east', olmStartPhase: 'head', olmStartInterlude: false, olmSpecials: false },
       { weapon: 20997 },
       404,
     );

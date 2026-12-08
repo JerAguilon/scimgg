@@ -12,7 +12,7 @@ import {
   type OlmSide,
 } from '../constants';
 import { GreatOlmEncounter } from '../GreatOlmEncounter';
-import { createOlmTestEngine, createOlmTestObjTypeLoader, olmState } from './olmTestHelpers';
+import { createOlmTestEngine, createOlmTestObjTypeLoader, olmState, waitForOpeningRise } from './olmTestHelpers';
 
 describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
   it('computes exact OSRS LOS boundaries for East, West, and Shadow alcoves', () => {
@@ -266,10 +266,11 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
       mage.setEquipment(MAGE_GEAR);
       mage.setInventory([{ id: 20996 }, ...Array(27).fill(null)]);
       mage.applyPrepotEffects();
+      waitForOpeningRise(mage, pos);
       mage.setAttackTarget(OLM_RIGHT_CLAW_ACTOR_ID);
 
-      // Tick 1..7 (AUTO_1 on tick 7): stays MIDDLE on AUTO_1 even though Right Claw was hit.
-      for (let t = 1; t <= 7; t++) mage.advanceTick(pos);
+      // Tick 7 (AUTO_1): stays MIDDLE on AUTO_1 even though Right Claw was hit.
+      mage.advanceTick(pos);
       expect(olmState(mage).headDirection).toBe('MIDDLE');
 
       // Tick 8..11 (NULL on tick 11): Mage Hand hit with s <= 0 turns MIDDLE -> LEFT.
@@ -285,8 +286,9 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
     for (const [side, pos] of mageCrossHalfCases) {
       const crossHalf = createOlmTestEngine(pos, { olmSide: side, olmSpecials: false }, 3001);
       crossHalf.setEquipment(MAGE_GEAR);
+      waitForOpeningRise(crossHalf, pos);
       crossHalf.setAttackTarget(OLM_RIGHT_CLAW_ACTOR_ID);
-      for (let t = 1; t <= 11; t++) {
+      for (let t = 7; t <= 11; t++) {
         crossHalf.advanceTick(pos);
         expect(olmState(crossHalf).headDirection).toBe('MIDDLE');
       }
@@ -300,8 +302,9 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
     for (const [side, pos] of meleeInLosCases) {
       const melee = createOlmTestEngine(pos, { olmSide: side, olmSpecials: false, olmMageHandDead: true }, 99);
       melee.setEquipment({ weapon: 22978, amulet: 29804, body: 30779, legs: 30781 });
+      waitForOpeningRise(melee, pos);
       melee.setAttackTarget(OLM_LEFT_CLAW_ACTOR_ID);
-      for (let t = 1; t <= 7; t++) melee.advanceTick(pos);
+      melee.advanceTick(pos);
       expect(olmState(melee).headDirection).toBe('MIDDLE');
       for (let t = 8; t <= 11; t++) melee.advanceTick(pos);
       expect(olmState(melee).headDirection).toBe('RIGHT');
@@ -377,7 +380,7 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
     // 7) Head phase (starts at headActionTimer = 4): non-auto slot returns LEFT/RIGHT -> MIDDLE when |s| <= 2.
     const headReturn = createOlmTestEngine(
       [33, 50],
-      { olmSide: 'east', olmStartPhase: 'head', olmSpecials: false },
+      { olmSide: 'east', olmStartPhase: 'head', olmStartInterlude: false, olmSpecials: false },
       707,
     );
     for (let t = 1; t <= 4; t++) headReturn.advanceTick([33, 50]); // AUTO_1 turns MIDDLE -> LEFT, sets shiftedAuto = true
@@ -389,8 +392,8 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
   });
 
   it('returns RIGHT -> MIDDLE on a free NULL slot in a claw phase when |s| <= 2 and the Melee Hand was not hit', () => {
-    const near = createOlmTestEngine([37, 38], { olmSide: 'east', olmStartPhase: '1' }, 707);
-    const far = createOlmTestEngine([37, 38], { olmSide: 'east', olmStartPhase: '1' }, 707);
+    const near = createOlmTestEngine([37, 38], { olmSide: 'east', olmStartPhase: '1', olmStartInterlude: false }, 707);
+    const far = createOlmTestEngine([37, 38], { olmSide: 'east', olmStartPhase: '1', olmStartInterlude: false }, 707);
     // Tick 7 (AUTO_1): Pinky [37, 38] turns MIDDLE -> RIGHT and shifts the auto.
     for (let t = 1; t <= 7; t++) {
       near.advanceTick([37, 38]);
@@ -461,6 +464,7 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
           olmSpecials: false,
           olmSide: 'east',
           olmStartPhase: '1',
+          olmStartInterlude: false,
         },
         combatSeed: 101,
       });

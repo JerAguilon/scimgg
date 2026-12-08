@@ -5,6 +5,8 @@ import { GREAT_OLM_DEBUG_ACTIONS } from './commands';
 
 export const OLM_START_PHASE_KEY = 'olmStartPhase';
 export const OLM_SIDE_KEY = 'olmSide';
+export const OLM_HIGHLIGHT_ATTACKABLE_KEY = 'olmHighlightAttackable';
+export const OLM_START_INTERLUDE_KEY = 'olmStartInterlude';
 
 /** Olm's phases, as the `Start Phase` setup choice and the phase chips name them. */
 const OLM_PHASE_CHOICES = [
@@ -34,8 +36,11 @@ export function buildGreatOlmControls(): EncounterControls {
       olmSpecials: true,
       olmMageHandDead: false,
       olmShowFov: false,
+      [OLM_HIGHLIGHT_ATTACKABLE_KEY]: true,
+      olmInfiniteClawHp: false,
       [OLM_START_PHASE_KEY]: '1',
       [OLM_SIDE_KEY]: 'east',
+      [OLM_START_INTERLUDE_KEY]: true,
     },
     mechanicsToggles: [
       {
@@ -57,6 +62,13 @@ export function buildGreatOlmControls(): EncounterControls {
       { key: 'olmAttacks', label: 'Olm Attacks' },
       { key: 'olmSpecials', label: 'Specials', dependsOn: 'olmAttacks' },
       {
+        key: OLM_START_INTERLUDE_KEY,
+        label: 'Start Interlude',
+        group: 'aid',
+        setup: true,
+        info: 'A P1, P2 or P3 start leaves the walls empty for 9 ticks before Olm rises, so you can get into position.',
+      },
+      {
         key: 'olmMageHandDead',
         label: 'Start 4:1 (Mage Dead)',
         group: 'aid',
@@ -68,6 +80,18 @@ export function buildGreatOlmControls(): EncounterControls {
         label: 'Head FOV Overlay',
         group: 'aid',
         info: 'Highlights the tiles currently inside Great Olm’s head vision cone.',
+      },
+      {
+        key: OLM_HIGHLIGHT_ATTACKABLE_KEY,
+        label: 'Attackable Highlight',
+        group: 'aid',
+        info: 'Highlights the head and claws in yellow while they can be attacked. A part rising, clenched or down is left plain.',
+      },
+      {
+        key: 'olmInfiniteClawHp',
+        label: 'Unkillable Hands',
+        group: 'aid',
+        info: 'Both hands refill to full HP every tick, so they never die. Hits still land and still turn the head.',
       },
     ],
     debugActions: GREAT_OLM_DEBUG_ACTIONS,

@@ -31,7 +31,13 @@ import {
 import { buildGreatOlmControls } from '../controls';
 import { GreatOlmEncounter } from '../GreatOlmEncounter';
 import { OlmSceneObjectController } from '../OlmSceneObjectController';
-import { createOlmTestEngine, createOlmTestObjTypeLoader, olmState } from './olmTestHelpers';
+import {
+  createOlmTestEngine,
+  createOlmTestObjTypeLoader,
+  OLM_P1_ATTACKABLE_TICK,
+  olmState,
+  waitForOpeningRise,
+} from './olmTestHelpers';
 
 function makeEngine(mechanics: Partial<MechanicsConfig> = {}, startPos: Coordinate = [37, 41], seed = 4242) {
   return createOlmTestEngine(
@@ -43,6 +49,7 @@ function makeEngine(mechanics: Partial<MechanicsConfig> = {}, startPos: Coordina
       olmSpecials: true,
       olmSide: 'east',
       olmStartPhase: '1',
+      olmStartInterlude: false,
       ...mechanics,
     },
     seed,
@@ -67,7 +74,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   it('lets the head be hit outside the head phase (healed back next tick) and scales wrong-style damage by 1/3 on claws', () => {
     const encounter = new GreatOlmEncounter(1);
     const rules = encounter.getEngineRules();
-    const fakeCtx = { tick: 0 } as never;
+    const fakeCtx = { tick: OLM_P1_ATTACKABLE_TICK } as never;
 
     const headNpc = encounter.createNpcs().find((n) => n.id === OLM_HEAD_ACTOR_ID);
     const leftNpc = encounter.createNpcs().find((n) => n.id === OLM_LEFT_CLAW_ACTOR_ID);
@@ -121,15 +128,17 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   });
 
   it('clenches the Left Claw on the next NULL step after >= 30 melee damage in 8 ticks and refuses attacks until it opens', () => {
-    const engine = makeEngine({ olmAttacks: false, olmStartPhase: '1' }, [37, 41], 7);
+    const engine = makeEngine({ olmAttacks: false, olmStartPhase: '1', olmStartInterlude: false }, [37, 41], 7);
     engine.setEquipment({ weapon: 22978 }); // Dragon hunter lance
+    waitForOpeningRise(engine, [37, 41]);
     engine.setAttackTarget(OLM_LEFT_CLAW_ACTOR_ID);
 
     let clenchedAtTick = -1;
     const messages: { text: string; color?: string }[] = [];
     const clawHitTicks: number[] = [];
-    for (let tick = 1; tick <= 80; tick++) {
+    while (engine.getState().currentTick < 80) {
       engine.advanceTick([37, 41]);
+      const tick = engine.getState().currentTick;
       messages.push(...messagesOf(engine.getLastTickEvents()));
       for (const ev of engine.getLastTickEvents()) {
         if (ev.type === 'hit_applied' && ev.targetId === OLM_LEFT_CLAW_ACTOR_ID) clawHitTicks.push(ev.tick);
@@ -312,7 +321,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   });
 
   it('starts falling crystal waves on the Head Phase start, alternating 1 crystal on the player and 3 random every 2 ticks', () => {
-    const engine = makeEngine({ olmStartPhase: 'head', olmAttacks: true }, [33, 44], 83);
+    const engine = makeEngine({ olmStartPhase: 'head', olmStartInterlude: false, olmAttacks: true }, [33, 44], 83);
     const waves: [number, Coordinate[]][] = [];
     const shatterTicks = new Set<number>();
     const sourceOffsets = new Set<string>();
@@ -366,7 +375,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       engine.getState().damageHistory.filter((h) => h.source === 'OlmFallingCrystal');
 
     // The tick-1 crystal falls on [33, 44] and lands on tick 4. Starting tick 4 on it hits in full.
-    const stepOut = makeEngine({ olmStartPhase: 'head', olmAttacks: true }, [33, 44], 83);
+    const stepOut = makeEngine({ olmStartPhase: 'head', olmStartInterlude: false, olmAttacks: true }, [33, 44], 83);
     for (let t = 1; t <= 3; t++) stepOut.advanceTick([33, 44]);
     stepOut.advanceTick([36, 44]);
     expect(stepOut.getState().playerPosition).not.toEqual([33, 44]);
@@ -376,7 +385,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(hit?.baseDamage).toBeLessThanOrEqual(25);
 
     // Starting tick 4 two tiles away and stepping next to it does not.
-    const stepIn = makeEngine({ olmStartPhase: 'head', olmAttacks: true }, [33, 44], 83);
+    const stepIn = makeEngine({ olmStartPhase: 'head', olmStartInterlude: false, olmAttacks: true }, [33, 44], 83);
     for (let t = 1; t <= 3; t++) stepIn.advanceTick([35, 44]);
     expect(stepIn.getState().playerPosition).toEqual([35, 44]);
     stepIn.advanceTick([34, 44]);
@@ -456,7 +465,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   });
 
   it('shows Life Siphon pools as their 46 + 10d projectiles land and resolves them at cast + 8 for floor(HP / 5) + 1, healing the head 5x', () => {
-    const engine = makeEngine({ olmStartPhase: 'head', infiniteHealth: false }, [33, 44], 34);
+    const engine = makeEngine({ olmStartPhase: 'head', olmStartInterlude: false, infiniteHealth: false }, [33, 44], 34);
     engine.setBossHp(500);
     engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-life-siphon' });
     const projectiles = projectilesOf(engine.getLastTickEvents(), OLM_SPOTANIMS.healSpit);
@@ -499,7 +508,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   });
 
   it('announces a real Life Siphon cast and resolves it 8 ticks later', () => {
-    const engine = makeEngine({ olmStartPhase: 'head', olmAttacks: true }, [33, 44], 34);
+    const engine = makeEngine({ olmStartPhase: 'head', olmStartInterlude: false, olmAttacks: true }, [33, 44], 34);
     let castTick = -1;
     let pools: Coordinate[] = [];
     for (let t = 1; t <= 400 && castTick < 0; t++) {
@@ -524,7 +533,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     const siphonHits = (engine: SimulationEngine) =>
       engine.getState().damageHistory.filter((h) => h.source === 'OlmLifeSiphon');
     const setup = () => {
-      const engine = makeEngine({ olmStartPhase: 'head' }, [33, 44], 34);
+      const engine = makeEngine({ olmStartPhase: 'head', olmStartInterlude: false }, [33, 44], 34);
       engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-life-siphon' });
       return engine;
     };
@@ -554,7 +563,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   it('absorbs Left Claw hits as healing through real P3 Auto-Heal specials without overhealing past maxHp', () => {
     // Drive P3 into the 4th SPECIAL slot (Left Claw Auto-Heal, seq 7367 with Mage Hand dead).
     const p3HealEngine = makeEngine(
-      { olmStartPhase: '3', olmAttacks: true, olmSpecials: true, olmMageHandDead: true },
+      { olmStartPhase: '3', olmStartInterlude: false, olmAttacks: true, olmSpecials: true, olmMageHandDead: true },
       [37, 41],
       14,
     );
@@ -621,6 +630,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
         olmSpecials: true,
         olmSide: 'east',
         olmStartPhase: '3',
+        olmStartInterlude: false,
         olmMageHandDead: true,
       },
       combatSeed: 14,
@@ -659,7 +669,14 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
         encounter,
         startPos: [33, 44],
         objTypeLoader: createOlmTestObjTypeLoader(),
-        mechanics: { infiniteHealth: true, olmAttacks: true, olmSpecials: true, olmSide: 'east', olmStartPhase: '1' },
+        mechanics: {
+          infiniteHealth: true,
+          olmAttacks: true,
+          olmSpecials: true,
+          olmSide: 'east',
+          olmStartPhase: '1',
+          olmStartInterlude: false,
+        },
         combatSeed: 5,
       });
       const indexAfter = (tick: number) => {
@@ -695,7 +712,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   });
 
   it('lets debug special triggers spawn hazards without animating a hidden claw', () => {
-    const engine = makeEngine({ olmStartPhase: 'head' }, [33, 44], 91);
+    const engine = makeEngine({ olmStartPhase: 'head', olmStartInterlude: false }, [33, 44], 91);
     engine.advanceTick([33, 44]);
     const before = olmState(engine).leftClaw;
     expect(before.seqId).toBe(OLM_SEQS.leftClaw.hidden);
@@ -731,7 +748,11 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       ),
     ).toBe(true);
 
-    const head = makeEngine({ olmAttacks: true, olmSpecials: false, olmStartPhase: 'head' }, [33, 44], 77);
+    const head = makeEngine(
+      { olmAttacks: true, olmSpecials: false, olmStartPhase: 'head', olmStartInterlude: false },
+      [33, 44],
+      77,
+    );
     const headProjectiles = new Set<number>();
     for (let t = 1; t <= 600; t++) {
       head.advanceTick([33, 44]);
@@ -757,7 +778,13 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       encounter,
       startPos: [33, 44],
       objTypeLoader: createOlmTestObjTypeLoader(),
-      mechanics: { infiniteHealth: true, olmAttacks: false, olmSide: 'east', olmStartPhase: '1' },
+      mechanics: {
+        infiniteHealth: true,
+        olmAttacks: false,
+        olmSide: 'east',
+        olmStartPhase: '1',
+        olmStartInterlude: false,
+      },
       combatSeed: 5,
     });
     // Called between ticks with the tick the hit lands on (hits on a claw land on its own turn,
@@ -835,6 +862,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
         olmAttacks: false,
         olmSide: 'east',
         olmStartPhase: '1',
+        olmStartInterlude: false,
         olmMageHandDead: true,
       },
       combatSeed: 5,
@@ -1054,7 +1082,11 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     let sphereStyleSwitches = 0;
 
     for (const seed of [11, 22, 33, 44, 55, 66, 77, 88]) {
-      const engine = makeEngine({ olmAttacks: true, olmStartPhase: '1', infinitePrayer: true }, [33, 44], seed);
+      const engine = makeEngine(
+        { olmAttacks: true, olmStartPhase: '1', olmStartInterlude: false, infinitePrayer: true },
+        [33, 44],
+        seed,
+      );
       let prevStyle = olmState(engine).head.lastAutoStyle;
       let lastSphereTick = -1e9;
       for (let t = 1; t <= 1600; t++) {
@@ -1089,7 +1121,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   });
 
   it('lets the head take hits outside the head phase and heals them back in full on the next tick', () => {
-    const engine = makeEngine({ olmStartPhase: '1', olmAttacks: false }, [33, 44], 52);
+    const engine = makeEngine({ olmStartPhase: '1', olmStartInterlude: false, olmAttacks: false }, [33, 44], 52);
     engine.setEquipment({ weapon: 20997 });
     engine.setSelectedAttackStyleIndex(1);
     engine.setCombatSupplies({
@@ -1100,6 +1132,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       selectedSpell: null,
       spellbook: 'standard',
     });
+    waitForOpeningRise(engine, [33, 44]);
     engine.setAttackTarget(OLM_HEAD_ACTOR_ID);
 
     const messages: { text: string }[] = [];
@@ -1142,6 +1175,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       combatRandom: () => 0.1,
       mechanics: {
         olmStartPhase: phase,
+        olmStartInterlude: false,
         olmSide: 'east',
         olmAttacks: false,
         infiniteHealth: true,
@@ -1150,6 +1184,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     });
     const world = Reflect.get(engine, 'worldState') as WorldState;
     const head = world.getNpc(OLM_HEAD_ACTOR_ID)!;
+    waitForOpeningRise(engine, [38, 44]);
     engine.setEquipment({ weapon: 21003 });
     engine.queueSpecialAttackToggle();
     engine.setAttackTarget(OLM_HEAD_ACTOR_ID);
@@ -1216,7 +1251,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
 
   it('revives a P3 claw after 34 ticks at full HP, unattackable for 6 more, then advances to Head Phase and Victory', () => {
     // 1) P3 cripple and 34-tick revive when second claw is left alive:
-    const p3Engine = makeEngine({ olmStartPhase: '3', olmAttacks: false }, [37, 41], 51);
+    const p3Engine = makeEngine({ olmStartPhase: '3', olmStartInterlude: false, olmAttacks: false }, [37, 41], 51);
     p3Engine.setEquipment({ weapon: 22978 });
     p3Engine.setAttackTarget(OLM_LEFT_CLAW_ACTOR_ID);
 
@@ -1253,7 +1288,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(messages.some((m) => m.text.includes('crippled'))).toBe(false);
 
     // 2) Jump to Head Phase and kill Great Olm Head -> Victory!
-    const headEngine = makeEngine({ olmStartPhase: 'head', olmAttacks: false }, [33, 44], 52);
+    const headEngine = makeEngine({ olmStartPhase: 'head', olmStartInterlude: false, olmAttacks: false }, [33, 44], 52);
     headEngine.setBossHp(1);
     headEngine.setEquipment({ weapon: 20997 });
     headEngine.setSelectedAttackStyleIndex(1);
@@ -1383,7 +1418,11 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
   ] as const)('swaps Olm to the opposite wall after killing both hands in P1 and P2 (start side: %s)', (startSide) => {
     const oppositeSide: OlmSide = startSide === 'east' ? 'west' : 'east';
     const startPos: Coordinate = startSide === 'east' ? [37, 48] : [28, 39];
-    const engine = makeEngine({ olmSide: startSide, olmStartPhase: '1', olmAttacks: false }, startPos, 61);
+    const engine = makeEngine(
+      { olmSide: startSide, olmStartPhase: '1', olmStartInterlude: false, olmAttacks: false },
+      startPos,
+      61,
+    );
     const controller = new OlmSceneObjectController();
 
     const defeatBothClawsAndTransition = (
@@ -1486,6 +1525,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
 
     expect(olmState(engine).phase).toBe(1);
     expect(olmState(engine).side).toBe(startSide);
+    waitForOpeningRise(engine, startPos);
 
     // P1 -> P2 swaps side.
     defeatBothClawsAndTransition(startSide, 2, oppositeSide);
@@ -1564,11 +1604,105 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(portalGraphicTicks).toEqual([51, 53, 55]);
   });
 
+  it('opens P1 with a rise: parts spawn hidden on tick 0, rise on tick 1, open on tick 6 and the head acts on tick 7', () => {
+    const engine = makeEngine({ olmAttacks: true, olmSpecials: false }, [37, 41], 86);
+    expect(olmState(engine).head.seqId).toBe(OLM_SEQS.headNormal.hidden);
+    expect(olmState(engine).leftClaw.seqId).toBe(OLM_SEQS.leftClaw.hidden);
+    expect(olmState(engine).rightClaw.seqId).toBe(OLM_SEQS.rightClaw.hidden);
+    for (const id of [OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID]) {
+      expect(engine.getState().npcs.find((n) => n.id === id)?.targetableFromTick).toBe(OLM_P1_ATTACKABLE_TICK);
+    }
+
+    const riseEvents: number[] = [];
+    const headActions: number[] = [];
+    while (engine.getState().currentTick < 16) {
+      engine.advanceTick([37, 41]);
+      const tick = engine.getState().currentTick;
+      if (engine.getLastTickEvents().some((ev) => ev.type === OLM_PHASE_ANIM_EVENT && ev.kind === 'rise')) {
+        riseEvents.push(tick);
+      }
+      const head = olmState(engine).head;
+      if (head.seqStartTick === tick && head.seqId === OLM_SEQS.headNormal.attackMiddle) headActions.push(tick);
+    }
+    expect(riseEvents).toEqual([1]);
+    expect(olmState(engine).head.seqId).not.toBe(OLM_SEQS.headNormal.hidden);
+    // AUTO_1 one tick after the parts open (5/5 RSProx P1 openings), unlike the rise + 10 of P2/P3; AUTO_2 at 15.
+    expect(headActions).toEqual([7, 15]);
+  });
+
+  it('Start Interlude leaves the walls empty for 9 ticks, then P1 rises, opens at 15 and acts at 16', () => {
+    const engine = makeEngine({ olmAttacks: true, olmSpecials: true, olmStartInterlude: true }, [37, 41], 86);
+    const controller = new OlmSceneObjectController();
+    const wallLocs = () =>
+      controller
+        .update({ currentTick: 0, interpolatedTick: 0, state: engine.getState(), terrainHeights: null })
+        .map((spec) => spec.data?.locId);
+    const riseEvents: number[] = [];
+    const headActions: number[] = [];
+    let crystals = 0;
+    expect(engine.getState().npcs).toEqual([]);
+    expect(wallLocs()).not.toContain(OLM_HEAD_ACTIVE_LOC_ID);
+    while (engine.getState().currentTick < 16) {
+      engine.advanceTick([37, 41]);
+      const tick = engine.getState().currentTick;
+      const events = engine.getLastTickEvents();
+      if (tick < 9) {
+        expect(engine.getState().npcs).toEqual([]);
+        expect(wallLocs()).not.toContain(OLM_HEAD_ACTIVE_LOC_ID);
+      }
+      if (events.some((ev) => ev.type === OLM_PHASE_ANIM_EVENT && ev.kind === 'rise')) riseEvents.push(tick);
+      crystals += projectilesOf(events, OLM_SPOTANIMS.fallingCrystal).length;
+      const head = olmState(engine).head;
+      if (head.seqStartTick === tick && head.seqId === OLM_SEQS.headNormal.attackMiddle) headActions.push(tick);
+    }
+    for (const id of [OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID]) {
+      expect(engine.getState().npcs.find((n) => n.id === id)?.targetableFromTick).toBe(15);
+    }
+    expect(riseEvents).toEqual([10]);
+    expect(headActions).toEqual([16]);
+    // A P1 start stands in for the barrier entry, which has no falling crystals.
+    expect(crystals).toBe(0);
+  });
+
+  it('Start Interlude on a P2 start keeps the transition crystal waves up to the rise, then acts at rise + 10', () => {
+    const engine = makeEngine({ olmAttacks: true, olmSpecials: true, olmStartPhase: '2', olmStartInterlude: true });
+    const waves: [number, number][] = [];
+    const headActions: number[] = [];
+    const actionSeqs = new Set<number>([
+      OLM_SEQS.headNormal.attackMiddle,
+      OLM_SEQS.headNormal.turnMiddleToLeft,
+      OLM_SEQS.headNormal.turnMiddleToRight,
+    ]);
+    while (engine.getState().currentTick < 20) {
+      engine.advanceTick([37, 41]);
+      const tick = engine.getState().currentTick;
+      const crystals = projectilesOf(engine.getLastTickEvents(), OLM_SPOTANIMS.fallingCrystal).length;
+      if (crystals > 0) waves.push([tick, crystals]);
+      const head = olmState(engine).head;
+      if (head.seqStartTick === tick && actionSeqs.has(head.seqId)) headActions.push(tick);
+    }
+    expect(waves).toEqual([
+      [1, 1],
+      [3, 3],
+      [5, 1],
+      [7, 3],
+      [9, 1],
+    ]);
+    expect(headActions).toEqual([19]);
+  });
+
+  it('starts the Head Phase at once even with Start Interlude on', () => {
+    const engine = makeEngine({ olmStartPhase: 'head', olmStartInterlude: true });
+    expect(olmState(engine).interludeTicks).toBe(0);
+    expect(engine.getState().npcs.map((n) => n.id)).toEqual([OLM_HEAD_ACTOR_ID]);
+  });
+
   it('falls 4 ticks after the last claw dies, rises 34 later, opens the parts at rise + 6 and acts at rise + 10, with crystal waves from fall + 6 to the rise', () => {
     const mechanics = { olmAttacks: true, olmSpecials: false, olmMageHandDead: true };
     const engine = makeEngine(mechanics, [37, 40], 86);
     engine.setEquipment(LANCE_GEAR);
     engine.setSelectedAttackStyleIndex(0);
+    waitForOpeningRise(engine, [37, 40]);
     engine.setAttackTarget(OLM_LEFT_CLAW_ACTOR_ID);
     let deathTick = -1;
     for (let i = 0; i < 400; i++) {
@@ -1587,6 +1721,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       infiniteStamina: true,
       olmSide: 'east',
       olmStartPhase: '1',
+      olmStartInterlude: false,
       ...mechanics,
       olmSpecials: true,
     });

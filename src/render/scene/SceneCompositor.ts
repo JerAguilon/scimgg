@@ -167,11 +167,16 @@ export const COLORS = {
  */
 const NPC_CLICKBOX_OVERLAY_DEPTH_BIAS = 0.0005;
 
-/** One highlight to draw on one NPC, whichever plugin asked for it. */
-interface NpcHighlightDraw {
+/** One highlight to draw on one NPC, whichever plugin or encounter asked for it. */
+export interface NpcHighlightDraw {
   readonly npc: NpcSnapshot;
   readonly mode: NpcHighlightMode;
   readonly color: string;
+  /**
+   * The surface a `clickbox` highlight paints, in place of the NPC's clickbox. For an encounter whose
+   * clickbox is not the model's shape (Great Olm's claws click as a box) but whose highlight should be.
+   */
+  readonly hitTestData?: NpcHitTestData;
 }
 /** Simulation actor id of the player; projectile aims resolve it to the visual position. */
 export const PLAYER_ACTOR_ID = 'player';
@@ -1544,6 +1549,18 @@ export class SceneCompositor {
     _simulationState: SimulationState,
   ): void {}
 
+  /**
+   * Highlights the encounter draws on its own NPCs this frame, from its state rather than the player's
+   * tags (Great Olm's attackable parts). `npcs` are the ones no hiding plugin has hidden. Drawn after
+   * the player's NPC Highlights, through the same renderer, whether or not that plugin is on.
+   */
+  protected encounterNpcHighlightDraws(
+    _simulationState: SimulationState,
+    _npcs: readonly NpcSnapshot[],
+  ): readonly NpcHighlightDraw[] {
+    return [];
+  }
+
   /** Turns NPCs toward their targets on the NPC clock: by the displayed cycles since it last advanced. */
   private updateEncounterNpcFacing(playerVisualPosition: [number, number]): number {
     const elapsed = this.npcAnimationCycle === null ? 0 : Math.max(0, this.primaryCycle - this.npcAnimationCycle);
@@ -2532,6 +2549,8 @@ export class SceneCompositor {
     if (hidingPlugins.tzhaarHpTracker && hidingPlugins.tzhaarHpTracker.highlightStyle !== 'none') {
       this.buildTzhaarHighlights(queue, projection, hidingPlugins.tzhaarHpTracker, markableNpcs, is2D);
     }
+    const encounterHighlights = this.encounterNpcHighlightDraws(simulationState, markableNpcs);
+    if (encounterHighlights.length > 0) this.drawNpcHighlights(queue, projection, encounterHighlights, is2D);
     if (!is2D) {
       this.cues.update(
         {
@@ -4291,7 +4310,7 @@ export class SceneCompositor {
     let hitDataByActorId: Map<string, NpcHitTestData> | null = null;
     const bounds = this.getTileOverlayBounds();
 
-    for (const { npc, mode, color } of draws) {
+    for (const { npc, mode, color, hitTestData: drawnSurface } of draws) {
       const startX = Math.max(npc.position[0], bounds.minX);
       const endX = Math.min(npc.position[0] + npc.size, bounds.maxX + 1);
       const startY = Math.max(npc.position[1], bounds.minY);
@@ -4372,10 +4391,13 @@ export class SceneCompositor {
       const actorId = this.npcRenderIdOf(npc);
       // A model a hiding plugin left undrawn has no surface to paint.
       if (this.hiddenNpcRenderIds.has(actorId)) continue;
-      hitDataByActorId ??= new Map<string, NpcHitTestData>(
-        this.getNpcHitTestEntries().map(({ actorId, hitTestData }) => [actorId, hitTestData]),
-      );
-      const hitTestData = hitDataByActorId.get(actorId);
+      let hitTestData = drawnSurface;
+      if (!hitTestData) {
+        hitDataByActorId ??= new Map<string, NpcHitTestData>(
+          this.getNpcHitTestEntries().map(({ actorId, hitTestData }) => [actorId, hitTestData]),
+        );
+        hitTestData = hitDataByActorId.get(actorId);
+      }
       if (!hitTestData) continue;
 
       const { verticesX, verticesY, verticesZ, indices1, indices2, indices3, faceCount, faceColors3, modelMatrix } =
@@ -4430,7 +4452,7 @@ export class SceneCompositor {
 
       queue.commands.push({
         kind: 'mesh3d',
-        meshId: `npc-highlight-clickbox-${actorId}-${color}`,
+        meshId: `npc-highlight-clickbox-${actorId}-${color}${drawnSurface ? '-surface' : ''}`,
         materialId: 'tile-outline',
         modelMatrix,
         positions: new Float32Array(positions),

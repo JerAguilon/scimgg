@@ -18,7 +18,7 @@ describe('OlmSceneObjectController', () => {
     const controller = new OlmSceneObjectController();
     const engine = new SimulationEngine({
       encounter: new GreatOlmEncounter(123),
-      mechanics: { olmSide: 'east', olmStartPhase: '1' },
+      mechanics: { olmSide: 'east', olmStartPhase: '1', olmStartInterlude: false },
       combatSeed: 123,
     });
 
@@ -63,7 +63,13 @@ describe('OlmSceneObjectController', () => {
     const engine = new SimulationEngine({
       encounter: new GreatOlmEncounter(456),
       startPos: [32, 44],
-      mechanics: { infiniteHealth: true, olmAttacks: false, olmSide: 'west', olmStartPhase: '1' },
+      mechanics: {
+        infiniteHealth: true,
+        olmAttacks: false,
+        olmSide: 'west',
+        olmStartPhase: '1',
+        olmStartInterlude: false,
+      },
       combatSeed: 456,
     });
 

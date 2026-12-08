@@ -1861,6 +1861,22 @@ describe('coreAudioRules', () => {
       ],
     },
     {
+      what: "Zorya's tome",
+      weaponId: 34725,
+      style: 'magic',
+      attackKind: 'magic_shadow',
+      spec: false,
+      expected: [[12662, undefined]],
+    },
+    {
+      what: "Zorya's flow",
+      weaponId: 34725,
+      style: 'magic',
+      attackKind: 'magic_shadow',
+      spec: true,
+      expected: [[12661, undefined]],
+    },
+    {
       what: 'left ascension crossbow',
       weaponId: 34681,
       style: 'range',
@@ -1904,6 +1920,7 @@ describe('coreAudioRules', () => {
     { what: 'ascension crossbows', weaponId: 34681, weaponMotion: 'right' },
     { what: 'charged Tonalztics of Ralos', weaponId: 28922 },
     { what: 'Trident of the seas', weaponId: 11907 },
+    { what: "Zorya's tome", weaponId: 34725 },
     { what: 'crossbow', weaponId: 9185 },
   ] as const)('sounds a manual Fire Wave from the $what as the spell alone', ({ weaponId, ...rest }) => {
     const player = createPlayer();

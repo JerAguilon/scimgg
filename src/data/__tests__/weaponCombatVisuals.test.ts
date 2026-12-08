@@ -313,6 +313,24 @@ describe("the Fractured Archive's weapon visuals", () => {
   });
 
   it.each([
+    { special: false, attackAnimation: 15139, castSpotanim: 4433, projectileId: 4427 },
+    { special: true, attackAnimation: 15140, castSpotanim: 4432, projectileId: 4428 },
+  ])("draws Zorya's tome (special $special)", ({ special, attackAnimation, castSpotanim, projectileId }) => {
+    expect(getWeaponCombatVisuals(34725, undefined, special)).toEqual({
+      attackAnimation,
+      castSpotanim,
+      castSpotanimHeight: 0,
+      projectileId,
+      projectileStartHeight: 140,
+      projectileEndHeight: 124,
+      projectileSlope: 25,
+      projectileStartDelay: 30,
+      hitSpotanim: -1,
+      hitSpotanimHeight: 0,
+    });
+  });
+
+  it.each([
     { motion: 'right', ammoId: 34696, attackAnimation: 15116, startDelay: 30, projectileId: 4439 },
     { motion: 'left', ammoId: 34696, attackAnimation: 15114, startDelay: 32, projectileId: 4439 },
     { motion: 'left', ammoId: 34690, attackAnimation: 15114, startDelay: 32, projectileId: 4439 },

@@ -482,6 +482,8 @@ const BONE_DAGGER_WEAPONS: ReadonlySet<number> = new Set(BONE_DAGGER_IDS);
  * - Obligator Thrust: `tfa_obligator_multihit_prep_01` at 11, `_multihit_magic_stretch_01` at 26 and
  *   `_multihit_metal_impact_01` at 30, with either body type's clip.
  * - Obligator Smash: `tfa_obligator_attack_prep_02` at 6 and `_attack_whoosh_01` at 30.
+ * - Zorya's tome: `tfa_zaryas_tome_book_standard_attack_projectile_01` at 0, and the special's
+ *   `_special_attack_projectile_01` at 0.
  * - Ascension crossbows: `tfa_ascension_crossbow_proj_01` at 0 on right and left shots, instead of the
  *   crossbows' shared 2695.
  */
@@ -495,6 +497,9 @@ const OBLIGATOR_SMASH = [
   { id: 12653, delayCycles: 30 },
 ];
 const OBLIGATOR_WEAPONS = weaponFamily(34715);
+const ZORYAS_TOME_ATTACK = 12662;
+const ZORYAS_TOME_SPEC = 12661;
+const ZORYAS_TOME_WEAPONS = weaponFamily(34725);
 const ASCENSION_CROSSBOWS_ATTACK = 12648;
 const ASCENSION_CROSSBOWS_WEAPONS = weaponFamily(34681);
 
@@ -759,11 +764,13 @@ function resolvePlayerAttackSound(event: GameEvent): SoundRuleValue | null {
       if (ARKAN_BLADE_WEAPONS.has(weaponId)) return ARKAN_BLADE_SPEC;
       if (DRAGON_DAGGER_WEAPONS.has(weaponId)) return DRAGON_DAGGER_SPEC;
       if (BONE_DAGGER_WEAPONS.has(weaponId)) return BONE_DAGGER_SPEC;
+      if (ZORYAS_TOME_WEAPONS.has(weaponId)) return ZORYAS_TOME_SPEC;
       if (SILENT_SPEC_WEAPONS.has(weaponId)) return null;
     }
 
     // Specs replace the normal swing; style mappings precede weapon-only mappings.
     if (OBLIGATOR_WEAPONS.has(weaponId)) return event.weaponMotion === 'smash' ? OBLIGATOR_SMASH : OBLIGATOR_THRUST;
+    if (ZORYAS_TOME_WEAPONS.has(weaponId)) return ZORYAS_TOME_ATTACK;
     if (ASCENSION_CROSSBOWS_WEAPONS.has(weaponId)) return ASCENSION_CROSSBOWS_ATTACK;
     const styleSound = resolveStyleAttackSound(weaponId, event.attackKind);
     if (styleSound !== undefined) {
@@ -865,6 +872,8 @@ const PLAYER_ATTACK_PRELOAD_IDS: number[] = [
   BONE_DAGGER_SPEC,
   ...OBLIGATOR_THRUST.map((sound) => sound.id),
   ...OBLIGATOR_SMASH.map((sound) => sound.id),
+  ZORYAS_TOME_ATTACK,
+  ZORYAS_TOME_SPEC,
   ASCENSION_CROSSBOWS_ATTACK,
   TRIDENT_IMPACT,
   ...[...Object.values(STYLE_ATTACK_SOUNDS), POLEARM_STYLE_SOUNDS].flatMap((byKind) =>

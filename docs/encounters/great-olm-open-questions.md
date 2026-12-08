@@ -166,10 +166,10 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
    - *Open nuance*: Melee vs Right Claw / Head had no clean non-gear-switch samples in the RuneLogs
      batch; kept at `floor(dmg / 3)` per OSRS Wiki.
 
-7. **P1 opening (first head action implemented at `+7`; barrier/rise intro remains policy)**:
-   - *Implemented*: P1 opens with `headActionTimer = 7` (first P1 head action on tick `7`, matching
-     the `+7` offset after spawn; parts still start risen/targetable so solo drills begin immediately
-     until Mystical Barrier entry / P1 rise intro is modelled).
+7. **P1 opening (rise implemented; barrier entry remains policy)**:
+   - *Implemented*: the run start is the spawn: the parts spawn hidden and unattackable on tick `0`,
+     their rise animations start on tick `1`, they become attackable on tick `6` and the first P1
+     head action comes on tick `7`. The Mystical Barrier entry that triggers the spawn is not modelled.
    - *Evidence*: **5/5 RSProx P1 openings** (`sub-820`, `sub-843`, `sub-3282`, `sub-3285`, `sub-3389`),
      7/9 outside.wiki recordings, and outside.wiki recording `d3mGPAE2M9C0wqIw0EclVA` (`spawn 4482 ->
      npc_changed 4488 (+6) -> Magic auto 1339 + sound 3749 at 4489 (+7)`, with `AUTO_2` Prayer Sphere

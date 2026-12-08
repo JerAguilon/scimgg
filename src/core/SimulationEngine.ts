@@ -123,6 +123,7 @@ import {
 } from './combat/player/specialAttacks/instantSpecial';
 import { hasSpecialAttack } from './combat/player/specialAttacks/registry';
 import type { OnKillEffect } from './combat/player/specialAttacks/types';
+import { tickZoryasFlowExpiry, withZoryasFlowSpeed } from './combat/player/zoryasFlow';
 import { processNpcRetaliations } from './combat/retaliation';
 import { canCastSpell } from './combat/runeAvailability';
 import {
@@ -700,6 +701,9 @@ export class SimulationEngine {
     player.isMoving = false;
     player.isRunning = false;
     player.facing = facing;
+    // "Teleporting clears any stored buffed attacks" (/w/Zorya's_tome); the wiki names no exception
+    // for a scripted teleport.
+    player.zoryasFlow = undefined;
     // The player's turn reconciles collision flags before it steps; until then NPCs see the new tile.
     this.worldState.occupancy.reconcile(this.worldState.actors.values());
   }
@@ -882,7 +886,7 @@ export class SimulationEngine {
    * attacks follows the attack actually made, a manual cast included (`resolvePlayerAttackParams`).
    */
   private getPlayerCombatParams(player: PlayerActor): ReturnType<typeof getPlayerEffectiveCombatParams> {
-    const params = getPlayerEffectiveCombatParams(player);
+    const params = withZoryasFlowSpeed(player, getPlayerEffectiveCombatParams(player));
     const rules = this.getEncounterRules();
     if (rules?.modifyPlayerCombatParams) {
       return rules.modifyPlayerCombatParams(params, this.buildEngineContext());
@@ -2173,6 +2177,7 @@ export class SimulationEngine {
     // A boost or prayer that expires on this tick therefore does not apply to it.
     this.processActiveEffects(nextTick);
     this.processPoison(nextTick);
+    player.zoryasFlow = tickZoryasFlowExpiry(player.zoryasFlow, nextTick);
 
     const prayerRules = this.getEncounterRules()?.prayerDrain;
     const prayerDrainModifiers = prayerRules

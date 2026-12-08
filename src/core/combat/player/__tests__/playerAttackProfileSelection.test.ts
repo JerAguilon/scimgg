@@ -1874,6 +1874,7 @@ describe('Dawnbringer', () => {
 
 describe("the Fractured Archive's weapons", () => {
   const OBLIGATOR = 34715;
+  const ZORYAS_TOME = 34725;
   const ASCENSION_CROSSBOWS = 34681;
   const thrust = (weaponId: number, overrides: Record<string, unknown> = {}) =>
     selectPlayerAttackProfile({
@@ -1919,6 +1920,53 @@ describe("the Fractured Archive's weapons", () => {
   it('keeps Smash an ordinary single roll', () => {
     const ordinary = { kind: 'singleHit', maxHit: { kind: 'base' }, hit: { damage: { kind: 'uniformToMaxHit' } } };
     expect(thrust(OBLIGATOR, { weaponMotion: 'smash', targetSize: 3 })).toMatchObject(ordinary);
+  });
+
+  // /w/Zorya's_tome § Special attack: +150% accuracy and +60% damage, the buffed casts
+  // the same, and a special while buffed +300% and +120%.
+  it.each([
+    { isSpecialAttack: false, zoryasFlowActive: true, accuracy: [5, 2], damage: [8, 5] },
+    { isSpecialAttack: true, zoryasFlowActive: false, accuracy: [5, 2], damage: [8, 5] },
+    { isSpecialAttack: true, zoryasFlowActive: true, accuracy: [4, 1], damage: [11, 5] },
+  ])("gives Zorya's tome its flow (special $isSpecialAttack, buffed $zoryasFlowActive)", ({
+    isSpecialAttack,
+    zoryasFlowActive,
+    accuracy,
+    damage,
+  }) => {
+    expect(
+      selectPlayerAttackProfile({
+        weaponId: ZORYAS_TOME,
+        formulaStyle: 'magic',
+        targetSize: 1,
+        isSpecialAttack,
+        resources: { kind: 'none', source: 'none' },
+        zoryasFlowActive,
+      }),
+    ).toEqual({
+      kind: 'singleHit',
+      maxHit: { kind: 'staged', stages: [{ numerator: damage[0], denominator: damage[1] }] },
+      hit: {
+        accuracy: { kind: 'standard', attackRollStages: [{ numerator: accuracy[0], denominator: accuracy[1] }] },
+        damage: { kind: 'uniformToMaxHit' },
+      },
+    });
+  });
+
+  it("casts Zorya's tome unbuffed as an ordinary powered staff", () => {
+    expect(
+      selectPlayerAttackProfile({
+        weaponId: ZORYAS_TOME,
+        formulaStyle: 'magic',
+        targetSize: 1,
+        isSpecialAttack: false,
+        resources: { kind: 'none', source: 'none' },
+      }),
+    ).toEqual({
+      kind: 'singleHit',
+      maxHit: { kind: 'base' },
+      hit: { accuracy: { kind: 'standard' }, damage: { kind: 'uniformToMaxHit' } },
+    });
   });
 
   // /w/Diamond_ascension_bolts_(e) (rev 15417605): "a 5% chance", the crossbows' halved 10%.

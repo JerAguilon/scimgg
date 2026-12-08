@@ -547,6 +547,12 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
     'Pierce targets and large-target tiles approximated.',
     'Smash seen twice; sounds from two swings.',
   ],
+  // Zorya's tome: the cast, Zorya's flow and its buffed 2-tick casts in `zoryasFlow.ts`.
+  34725: [
+    CHARGES_NOT_TRACKED,
+    IMPACT_GRAPHICS_NOT_SHOWN,
+    'Special sound from one observation.',
+  ],
   // Ascension crossbows: alternating right and left shots in `ascensionCrossbows.ts`, the halved
   // diamond bolt effect in `playerAttackProfileSelection.ts`.
   34681: ['Onyx bolt effect not modeled.', 'Only diamond bolts (e) observed; other bolt graphics by name.'],

@@ -92,7 +92,7 @@ export class OlmSceneObjectController implements SceneObjectController<Simulatio
     const s = snapshot.state;
     const specs: SceneObjectSpec<SceneObjectLocData>[] = [];
 
-    if (s.transitionTicks > 0 && s.head.state === 'hidden') {
+    if (s.interludeTicks > 0 || (s.transitionTicks > 0 && s.head.state === 'hidden')) {
       specs.push(...this.emptyEast, ...this.emptyWest);
     } else {
       const activeSide = s.side;

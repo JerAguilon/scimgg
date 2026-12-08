@@ -174,6 +174,8 @@ export function createOlmTestEngine(
       olmSpecials: false,
       olmSide: 'east',
       olmStartPhase: '1',
+      // Timing tests count from the rise; the interlude has its own.
+      olmStartInterlude: false,
       ...mechanics,
     },
     combatSeed: seed,
@@ -184,4 +186,12 @@ export function olmState(engine: SimulationEngine) {
   const snapshot = engine.getEncounterSnapshot();
   if (!isGreatOlmSnapshot(snapshot)) throw new Error('Expected great_olm snapshot');
   return snapshot.state;
+}
+
+/** P1 opens with its parts rising: they spawn on tick 0 and can be attacked from this tick. */
+export const OLM_P1_ATTACKABLE_TICK = 6;
+
+/** Stands on `pos` until the rising P1 parts can be attacked. */
+export function waitForOpeningRise(engine: SimulationEngine, pos: Coordinate): void {
+  while (engine.getState().currentTick < OLM_P1_ATTACKABLE_TICK) engine.advanceTick(pos);
 }

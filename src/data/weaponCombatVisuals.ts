@@ -381,6 +381,34 @@ const SPECIAL_ATTACK_VISUALS: Readonly<Record<number, WeaponCombatVisuals>> = {
   },
 };
 
+/**
+ * Zorya's tome, by RuneLite gameval name (commit 31bc6440): TFA_HUMAN_ZORYA_TOME_ATTACK (15139) with
+ * VFX_ZORYA_TOME_STANDARD_SPOTANIM (4433) firing VFX_ZORYA_TOME_PROJ (4427), and
+ * _SPECIAL_ATTACK (15140) with VFX_ZORYA_TOME_SPEC_SPOTANIM (4432) firing VFX_ZORYA_TOME_SPECIAL_PROJ
+ * (4428). Observed in game (community encounter recordings): the graphic at height 0, and the
+ * projectiles leave at 30 with heights 140/124 and slope 25; the flight is in `weaponCombatData.ts`,
+ * the counts in docs/research/fractured-archive-weapons.md. Body type A's graphics only:
+ * the _FEMALE spotanims (4434, 4435) are not drawn. The impact graphics (VFX_ZORYA_TOME_*IMPACT) are
+ * left out for want of a height.
+ */
+function zoryasTomeVisuals(attackAnimation: number, castSpotanim: number, projectileId: number): WeaponCombatVisuals {
+  return {
+    attackAnimation,
+    castSpotanim,
+    castSpotanimHeight: 0,
+    projectileId,
+    projectileStartHeight: 140,
+    projectileEndHeight: 124,
+    projectileSlope: 25,
+    projectileStartDelay: 30,
+    hitSpotanim: -1,
+    hitSpotanimHeight: 0,
+  };
+}
+const ZORYAS_TOME_ID = 34725;
+const ZORYAS_TOME_VISUALS = zoryasTomeVisuals(15139, 4433, 4427);
+const ZORYAS_FLOW_VISUALS = zoryasTomeVisuals(15140, 4432, 4428);
+
 function meleeMotionVisuals(attackAnimation: number, castSpotanim: number): WeaponCombatVisuals {
   return {
     attackAnimation,
@@ -450,6 +478,8 @@ function ascensionCrossbowVisuals(
 }
 
 export const HANDWRITTEN_WEAPON_COMBAT_VISUALS: readonly Partial<WeaponCombatVisuals>[] = [
+  ZORYAS_TOME_VISUALS,
+  ZORYAS_FLOW_VISUALS,
   ...Object.values(OBLIGATOR_MOTION_VISUALS).flatMap((byMotion) => Object.values(byMotion)),
   ...[...new Set(ASCENSION_BOLT_PROJECTILES.values())].flatMap((projectileId) => [
     { ...ascensionCrossbowVisuals(undefined, 'right'), projectileId },
@@ -490,6 +520,7 @@ export function getWeaponCombatVisuals(
   const obligatorMotions = OBLIGATOR_MOTION_VISUALS[weaponId];
   if (obligatorMotions) return obligatorMotions[weaponMotion === 'smash' ? 'smash' : 'thrust'];
   if (canonicalWeaponId === ASCENSION_CROSSBOWS_ID) return ascensionCrossbowVisuals(ammoId, weaponMotion);
+  if (canonicalWeaponId === ZORYAS_TOME_ID) return usingSpecialAttack ? ZORYAS_FLOW_VISUALS : ZORYAS_TOME_VISUALS;
   if (usingSpecialAttack) {
     const special = SPECIAL_ATTACK_VISUALS[weaponId] ?? SPECIAL_ATTACK_VISUALS[canonicalWeaponId];
     if (special) return special;

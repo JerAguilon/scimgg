@@ -60,6 +60,7 @@ import { getSpecialAttackDef } from './specialAttacks/registry';
 import type { SpecialAttackDef } from './specialAttacks/types';
 import { selectSecondarySpellTargets } from './spellAreaTargets';
 import { twinflameWeaknessSpell } from './twinflame';
+import { afterZoryasTomeAttack, isZoryasTome, withZoryasFlowSpeed } from './zoryasFlow';
 
 export interface PlayerAutoAttackDeps {
   world: WorldState;
@@ -79,7 +80,8 @@ export interface PlayerAutoAttackDeps {
 
 /**
  * The speed and reach of the attack the player would make now: the weapon's (or `combatParamOverrides`),
- * replaced by a manual cast's, then the encounter's rule. Both the attack and the engine's walk to the
+ * at Zorya's flow's 2 ticks while it has buffed attacks stored, replaced by a manual cast's, then the
+ * encounter's rule. Both the attack and the engine's walk to the
  * target read it, so a caster stands where the cast reaches.
  */
 export function resolvePlayerAttackParams(
@@ -97,7 +99,7 @@ export function resolvePlayerAttackParams(
             : getSpellCastSpeed(player.equipment.weapon, manualSpellbook, 'manual'),
         attackRange: DEFAULT_SPELL_ATTACK_RANGE,
       }
-    : (deps.combatParamOverrides ?? getPlayerEffectiveCombatParams(player));
+    : withZoryasFlowSpeed(player, deps.combatParamOverrides ?? getPlayerEffectiveCombatParams(player));
   return (
     deps.encounterRules?.modifyPlayerCombatParams?.(params, {
       tick: deps.world.tick,
@@ -493,6 +495,14 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
   // Only now, with this attack's damage already rolled above, so its own stack cannot boost it.
   if (!manualCastSpell && isSoulreaperAxe(player.equipment.weapon)) {
     player.soulreaper = afterSoulreaperAttack(player.soulreaper, deps.world.tick, isSpecAttack);
+  }
+  if (!manualCastSpell && formulaStyle === 'magic' && isZoryasTome(player.equipment.weapon)) {
+    player.zoryasFlow = afterZoryasTomeAttack(player.zoryasFlow, deps.world.tick, {
+      isSpecialAttack: isSpecAttack,
+      successful:
+        primaryResult.hits[0]?.accurate === true &&
+        deps.encounterRules?.validateAttack?.(finalKind, npc.id, encounterCtx) !== false,
+    });
   }
   if (weaponMotion === 'right' || weaponMotion === 'left') player.ascensionCrossbowSide = weaponMotion;
 
