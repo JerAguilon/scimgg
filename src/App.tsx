@@ -429,6 +429,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     statusBarsShowValues,
     entityHiderEnabled,
     entityHider,
+    specBarUtilitiesEnabled,
+    specBarUtilities,
     tzhaarHpTrackerEnabled,
     tzhaarHpTracker,
     infernoAdditionsEnabled,
@@ -3297,6 +3299,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             attackCooldownTicks={attackCooldownTicks}
                             showNpcAttackTimerMetronome={npcAttackTimerMetronomeEnabled}
                             entityHider={entityHiderEnabled ? entityHider : null}
+                            specBarUtilities={specBarUtilitiesEnabled ? specBarUtilities : null}
                             tzhaarHpTracker={activeTzhaarHpTracker}
                             pillarAdditions={pillarAdditions}
                             displayEdits={displayEdits}
@@ -3671,6 +3674,10 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             onStatusBarsToggle={() => updateSetting('statusBarsEnabled', !statusBarsEnabled)}
             statusBarsShowValues={statusBarsShowValues}
             onStatusBarsShowValuesToggle={() => updateSetting('statusBarsShowValues', !statusBarsShowValues)}
+            specBarUtilitiesEnabled={specBarUtilitiesEnabled}
+            onSpecBarUtilitiesToggle={() => updateSetting('specBarUtilitiesEnabled', !specBarUtilitiesEnabled)}
+            specBarUtilities={specBarUtilities}
+            onSpecBarUtilitiesChange={(options) => updateSetting('specBarUtilities', options)}
             entityHiderEnabled={entityHiderEnabled}
             onEntityHiderToggle={() => updateSetting('entityHiderEnabled', !entityHiderEnabled)}
             entityHider={entityHider}

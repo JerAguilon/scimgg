@@ -46,6 +46,12 @@ import {
   PILLAR_MARKER_STYLES,
   type PillarAdditionsOptions,
 } from '../types/pillarAdditions';
+import {
+  DEFAULT_SPEC_BAR_UTILITIES_OPTIONS,
+  SPEC_BAR_UTILITIES_COLOR_LABELS,
+  SPEC_BAR_UTILITIES_FLAG_LABELS,
+  type SpecBarUtilitiesOptions,
+} from '../types/specBarUtilities';
 import { TILE_GRID_WIDTH_MAX, TILE_GRID_WIDTH_MIN, TILE_GRID_WIDTH_STEP } from '../types/tileGrid';
 import {
   DEFAULT_TILE_INDICATOR_CONFIG,
@@ -350,6 +356,10 @@ interface PluginsPanelProps {
   onEntityHiderToggle: () => void;
   entityHider: EntityHiderOptions;
   onEntityHiderOptionToggle: (option: keyof EntityHiderOptions) => void;
+  specBarUtilitiesEnabled: boolean;
+  onSpecBarUtilitiesToggle: () => void;
+  specBarUtilities: SpecBarUtilitiesOptions;
+  onSpecBarUtilitiesChange: (options: SpecBarUtilitiesOptions) => void;
   tzhaarHpTrackerEnabled: boolean;
   onTzhaarHpTrackerToggle: () => void;
   tzhaarHpTracker: TzhaarHpTrackerOptions;
@@ -1027,6 +1037,10 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onEntityHiderToggle,
   entityHider,
   onEntityHiderOptionToggle,
+  specBarUtilitiesEnabled,
+  onSpecBarUtilitiesToggle,
+  specBarUtilities,
+  onSpecBarUtilitiesChange,
   tzhaarHpTrackerEnabled,
   onTzhaarHpTrackerToggle,
   tzhaarHpTracker,
@@ -2286,6 +2300,79 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
               expanded={expandedPlugins.prayerFlickHelper}
               onToggleExpand={() => toggleExpand('prayerFlickHelper')}
             />
+
+            <PluginRow
+              label="Spec Bar Utilities"
+              pluginKey="specBarUtilities"
+              isOn={specBarUtilitiesEnabled}
+              onToggle={onSpecBarUtilitiesToggle}
+              expanded={expandedPlugins.specBarUtilities}
+              onToggleExpand={() => toggleExpand('specBarUtilities')}
+            >
+              {SPEC_BAR_UTILITIES_FLAG_LABELS.map(({ key, label }) => (
+                <SettingRow
+                  key={key}
+                  isModified={specBarUtilities[key] !== DEFAULT_SPEC_BAR_UTILITIES_OPTIONS[key]}
+                  onReset={() =>
+                    onSpecBarUtilitiesChange({ ...specBarUtilities, [key]: DEFAULT_SPEC_BAR_UTILITIES_OPTIONS[key] })
+                  }
+                  searchId={pluginSearchId('specBarUtilities', label)}
+                >
+                  <OsrsCheckbox
+                    label={label}
+                    checked={specBarUtilities[key]}
+                    onChange={() => onSpecBarUtilitiesChange({ ...specBarUtilities, [key]: !specBarUtilities[key] })}
+                  />
+                </SettingRow>
+              ))}
+              {SPEC_BAR_UTILITIES_COLOR_LABELS.map(({ key, label }) => (
+                <SettingRow
+                  key={key}
+                  isModified={specBarUtilities[key] !== DEFAULT_SPEC_BAR_UTILITIES_OPTIONS[key]}
+                  onReset={() =>
+                    onSpecBarUtilitiesChange({ ...specBarUtilities, [key]: DEFAULT_SPEC_BAR_UTILITIES_OPTIONS[key] })
+                  }
+                  searchId={pluginSearchId('specBarUtilities', label)}
+                >
+                  <div className="plugin-setting-row">
+                    <span className="plugin-setting-label">{label}:</span>
+                    <TileIndicatorColorInput
+                      color={specBarUtilities[key]}
+                      onCommit={(color) =>
+                        onSpecBarUtilitiesChange({ ...specBarUtilities, [key]: color.toLowerCase() })
+                      }
+                      onMouseDown={blockNonLeftClick}
+                    />
+                  </div>
+                </SettingRow>
+              ))}
+              <SettingRow
+                isModified={specBarUtilities.fillOpacity !== DEFAULT_SPEC_BAR_UTILITIES_OPTIONS.fillOpacity}
+                onReset={() =>
+                  onSpecBarUtilitiesChange({
+                    ...specBarUtilities,
+                    fillOpacity: DEFAULT_SPEC_BAR_UTILITIES_OPTIONS.fillOpacity,
+                  })
+                }
+                searchId={pluginSearchId('specBarUtilities', 'Fill opacity')}
+              >
+                <div className="plugin-setting-row">
+                  <span className="plugin-setting-label">Fill opacity (%):</span>
+                  <OsrsNumberInput
+                    min={0}
+                    max={100}
+                    value={Math.round(specBarUtilities.fillOpacity * 100)}
+                    onMouseDown={blockNonLeftClick}
+                    onChange={(event) => {
+                      const percent = parseInt(event.target.value, 10);
+                      if (!Number.isNaN(percent) && percent >= 0 && percent <= 100) {
+                        onSpecBarUtilitiesChange({ ...specBarUtilities, fillOpacity: percent / 100 });
+                      }
+                    }}
+                  />
+                </div>
+              </SettingRow>
+            </PluginRow>
 
             <PluginRow
               label="Status Bars"

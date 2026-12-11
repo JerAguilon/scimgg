@@ -1137,6 +1137,43 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     keywords: ['prayer flick', 'flicking', 'flick', 'pray flick', '1 tick flick', 'lazy flick', 'prayer timing'],
   }),
 
+  plugin('specBarUtilities', 'Spec Bar Utilities', {
+    keywords: ['spec bar', 'special attack', 'specbar', 'spec', 'clickbox', 'hover', 'spec click'],
+  }),
+  pluginOption('specBarUtilities', 'Spec Bar Utilities', 'Enable Hover Effect', {
+    description: 'Colors the bar while the mouse is over it.',
+    keywords: ['hover', 'mouseover', 'clickbox'],
+  }),
+  pluginOption('specBarUtilities', 'Spec Bar Utilities', 'Enable Click Effect', {
+    description: 'Colors the bar while the special attack is armed, from the moment you click.',
+    keywords: ['armed', 'click', 'spec on', 'enabled'],
+  }),
+  pluginOption('specBarUtilities', 'Spec Bar Utilities', 'Enable Idle Border', {
+    description: 'Outlines the bar the rest of the time.',
+    keywords: ['outline', 'border', 'clickbox', 'always'],
+  }),
+  pluginOption('specBarUtilities', 'Spec Bar Utilities', 'Hide Spec Bar Text', {
+    description: 'Hides the special attack percentage on the bar.',
+    keywords: ['percentage', 'text', 'clean'],
+  }),
+  pluginOption('specBarUtilities', 'Spec Bar Utilities', 'Border Without Spec Weapon', {
+    description: 'Outlines where the bar sits while your weapon has no special attack.',
+    keywords: ['no spec', 'outline', 'border', 'weapon'],
+  }),
+  pluginOption('specBarUtilities', 'Spec Bar Utilities', 'Hover Color', {
+    keywords: ['color', 'colour', 'hover'],
+  }),
+  pluginOption('specBarUtilities', 'Spec Bar Utilities', 'Click Color', {
+    keywords: ['color', 'colour', 'armed'],
+  }),
+  pluginOption('specBarUtilities', 'Spec Bar Utilities', 'Idle Color', {
+    keywords: ['color', 'colour', 'border'],
+  }),
+  pluginOption('specBarUtilities', 'Spec Bar Utilities', 'Fill opacity', {
+    description: 'How strongly each color fills the bar.',
+    keywords: ['transparency', 'alpha', 'opacity'],
+  }),
+
   plugin('statusBars', 'Status Bars', {
     keywords: ['hp bar', 'health bar', 'hitpoints bar', 'prayer bar', 'side bars'],
   }),

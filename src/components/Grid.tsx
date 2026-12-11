@@ -129,6 +129,7 @@ import type { ReplayPracticeControls } from '../types/replayPractice';
 import { hiddenSceneLocIds, type SceneDisplayEdits } from '../types/sceneDisplayEdits';
 import type { SetupContextControls } from '../types/setupContext';
 import type { Coordinate, MechanicsConfig, NpcSnapshot, PrayerType, SimulationState } from '../types/simulation';
+import type { SpecBarUtilitiesOptions } from '../types/specBarUtilities';
 import type { TileGridStyle } from '../types/tileGrid';
 import type { TileIndicatorConfig } from '../types/tileIndicators';
 import {
@@ -493,6 +494,8 @@ export interface GridProps {
   onSwapInventorySlots?: (fromIndex: number, toIndex: number) => void;
   inventoryTags?: Record<string, string>;
   showInventoryTags?: boolean;
+  /** Spec Bar Utilities' options, or `null` while the plugin is off. */
+  specBarUtilities?: SpecBarUtilitiesOptions | null;
   antiDragEnabled?: boolean;
   dragOnShiftOnly?: boolean;
   antiDragDelay?: number;
@@ -1307,6 +1310,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     onSwapInventorySlots,
     inventoryTags,
     showInventoryTags,
+    specBarUtilities = null,
     antiDragEnabled,
     dragOnShiftOnly,
     antiDragDelay,
@@ -3506,6 +3510,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         onSwapInventorySlots={onSwapInventorySlots}
                         inventoryTags={inventoryTags}
                         showInventoryTags={showInventoryTags}
+                        specBarUtilities={specBarUtilities}
                         antiDragEnabled={antiDragEnabled}
                         dragOnShiftOnly={dragOnShiftOnly}
                         antiDragDelay={antiDragDelay}

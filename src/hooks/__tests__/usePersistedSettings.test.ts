@@ -273,6 +273,8 @@ const MALFORMED_SETTINGS = {
   statusBarsShowValues: 'false',
   entityHiderEnabled: 'true',
   entityHider: 'everything',
+  specBarUtilitiesEnabled: 'yes',
+  specBarUtilities: 'blue',
   tzhaarHpTrackerEnabled: 1,
   tzhaarHpTracker: { showHp: 'sideways', highlightStyle: 'hull', recolorMenu: 'no', hideDead: null },
   infernoAdditionsEnabled: 'on',

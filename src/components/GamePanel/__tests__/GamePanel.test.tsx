@@ -36,6 +36,7 @@ import {
   PrayerType,
   type SimulationState,
 } from '../../../types/simulation';
+import { DEFAULT_SPEC_BAR_UTILITIES_OPTIONS } from '../../../types/specBarUtilities';
 import { ContextMenuProvider, useContextMenu } from '../../ContextMenu';
 import type { LayerSprite } from '../../PixelSpriteLayer';
 import { PanelSnapRegistryProvider } from '../../snap/PanelSnapRegistry';
@@ -520,6 +521,65 @@ describe('GamePanel replay tab state', () => {
     expect(screen.queryByText('Special Attack: 40%')).toBeNull();
     fireEvent.mouseDown(buttonForText('Special Attack: 3/5'), { button: 0 });
     expect(onSpecialAttackToggle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Spec Bar Utilities', () => {
+  const highlightColor = (container: HTMLElement) =>
+    container.querySelector('[data-spec-bar-highlight]')?.getAttribute('data-spec-bar-highlight') ?? null;
+  const hover = (element: Element, pointerType: string) =>
+    // React builds enter and leave from over and out.
+    fireEvent.pointerOver(element, { pointerType });
+
+  it('draws nothing while the plugin is off', () => {
+    const { container } = renderPanel('combat', { hasSpecialAttack: true, specBarUtilities: null });
+    hover(buttonForText('Special Attack: 100%'), 'mouse');
+    expect(highlightColor(container)).toBeNull();
+  });
+
+  it('colors the bar on mouse hover, not on touch, and clears it on leave', () => {
+    const { container } = renderPanel('combat', {
+      hasSpecialAttack: true,
+      specBarUtilities: DEFAULT_SPEC_BAR_UTILITIES_OPTIONS,
+    });
+    const bar = buttonForText('Special Attack: 100%');
+    expect(highlightColor(container)).toBeNull();
+
+    hover(bar, 'touch');
+    expect(highlightColor(container)).toBeNull();
+
+    hover(bar, 'mouse');
+    expect(highlightColor(container)).toBe(DEFAULT_SPEC_BAR_UTILITIES_OPTIONS.hoverColor);
+
+    fireEvent.pointerOut(bar, { pointerType: 'mouse' });
+    expect(highlightColor(container)).toBeNull();
+  });
+
+  it('shows the click color from the moment a toggle is queued, over the hover color', () => {
+    const { container } = renderPanel('combat', {
+      hasSpecialAttack: true,
+      isSpecialAttackActive: false,
+      pendingSpecialAttackToggles: 1,
+      specBarUtilities: DEFAULT_SPEC_BAR_UTILITIES_OPTIONS,
+    });
+    hover(buttonForText('Special Attack: 100%'), 'mouse');
+    expect(highlightColor(container)).toBe(DEFAULT_SPEC_BAR_UTILITIES_OPTIONS.clickColor);
+  });
+
+  it('hides the text, and outlines the empty slot without a spec weapon only when asked', () => {
+    const options = { ...DEFAULT_SPEC_BAR_UTILITIES_OPTIONS, hideSpecBarText: true };
+    const hidden = renderPanel('combat', { hasSpecialAttack: true, specBarUtilities: options });
+    expect(screen.queryByText('Special Attack: 100%')).toBeNull();
+    expect(hidden.container.querySelector('button')).not.toBeNull();
+    hidden.unmount();
+    const off = renderPanel('combat', { hasSpecialAttack: false, specBarUtilities: options });
+    expect(highlightColor(off.container)).toBeNull();
+    off.unmount();
+    const { container } = renderPanel('combat', {
+      hasSpecialAttack: false,
+      specBarUtilities: { ...options, borderWithoutSpecWeapon: true },
+    });
+    expect(highlightColor(container)).toBe(DEFAULT_SPEC_BAR_UTILITIES_OPTIONS.idleColor);
   });
 });
 

@@ -149,14 +149,12 @@ describe('encounter registration invariants', () => {
     }
   });
 
-  it('registers Great Olm as an unlisted beta encounter routed at /olm', () => {
-    // Unlisted until release: /olm enters it, but no picker, search, lesson or statue offers it.
+  it('registers Great Olm as a listed encounter routed at /olm', () => {
     expect(ENCOUNTER_CATALOG.find((entry) => entry.kind === 'great_olm')).toMatchObject({
       registered: true,
-      unlisted: true,
       slug: 'olm',
     });
-    expect(isEncounterListed('great_olm')).toBe(false);
+    expect(isEncounterListed('great_olm')).toBe(true);
     expect(encounterRegistry.getDescriptor('great_olm')).toMatchObject({
       displayName: 'Great Olm',
       credits: {

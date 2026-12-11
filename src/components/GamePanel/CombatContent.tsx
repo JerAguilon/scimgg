@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { SOULREAPER_MAX_STACKS } from '../../core/combat/player/soulreaper';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
 import { weaponHasSpecialAttack } from '../../data/specialAttacks';
@@ -10,7 +10,9 @@ import type { StructTypeLoader } from '../../rs/config/structtype/StructTypeLoad
 import { THEME } from '../../theme';
 import { getWeaponCategory, resolveActiveSpell } from '../../types/attackStyles';
 import { combatLevelFromBaseStats, createDefaultStats, type PlayerStats } from '../../types/playerState';
+import { type SpecBarUtilitiesOptions, specBarHighlightColor } from '../../types/specBarUtilities';
 import { DEFAULT_SPELLBOOK, type SpellbookType } from '../../types/spellbook';
+import { withAlpha } from '../../util/colorUtils';
 import { PixelSprite } from '../PixelSprite';
 import { AutocastSpellPicker } from './AutocastSpellPicker';
 import { getSpellIconPath, SPELLBOOKS } from './spellbookFilterUtils';
@@ -28,6 +30,8 @@ interface CombatContentProps {
   onSpecialAttackToggle?: () => void;
   onReplayCursorClick?: (clientX: number, clientY: number, type: ReplayClickType, nowMs?: number) => void;
   hasSpecialAttack?: boolean;
+  /** Spec Bar Utilities' options, or `null` while the plugin is off. */
+  specBarUtilities?: SpecBarUtilitiesOptions | null;
   selectedAttackStyleIndex?: number;
   onAttackStyleChange?: (index: number) => void;
   autoRetaliate?: boolean;
@@ -165,6 +169,29 @@ const StoneButton: React.FC<
   );
 };
 
+/** Spec Bar Utilities' fill and 2px border over the bar, drawn above it as the plugin's overlay is. */
+const SpecBarHighlight: React.FC<{ color: string; fillOpacity: number; left: number; top: number }> = ({
+  color,
+  fillOpacity,
+  left,
+  top,
+}) => (
+  <div
+    data-spec-bar-highlight={color}
+    style={{
+      position: 'absolute',
+      left,
+      top,
+      width: L.specBarBorder.w,
+      height: L.specBarBorder.h,
+      backgroundColor: withAlpha(color, fillOpacity),
+      border: `2px solid ${color}`,
+      boxSizing: 'border-box',
+      pointerEvents: 'none',
+    }}
+  />
+);
+
 export const CombatContent: React.FC<CombatContentProps> = ({
   pickerStyleIndex,
   onPickerStyleIndexChange,
@@ -176,6 +203,7 @@ export const CombatContent: React.FC<CombatContentProps> = ({
   onSpecialAttackToggle,
   onReplayCursorClick,
   hasSpecialAttack: hasSpecialAttackProp,
+  specBarUtilities = null,
   selectedAttackStyleIndex: selectedStyleIndex = 0,
   onAttackStyleChange,
   autoRetaliate = false,
@@ -215,6 +243,10 @@ export const CombatContent: React.FC<CombatContentProps> = ({
   const specVisuallyActive = pendingSpecialAttackToggles % 2 === 1 ? !isSpecialAttackActive : isSpecialAttackActive;
   const specBarFraction =
     soulreaperStacks === undefined ? specialAttackPercent / 100 : soulreaperStacks / SOULREAPER_MAX_STACKS;
+  const [specBarHovered, setSpecBarHovered] = useState(false);
+  const specBarHighlight = specBarUtilities
+    ? specBarHighlightColor(specBarUtilities, { armed: specVisuallyActive, hovered: specBarHovered })
+    : null;
 
   const renderNormalButton = (style: (typeof styles)[0], slotIndex: number) => {
     const globalIndex = styles.indexOf(style);
@@ -456,6 +488,9 @@ export const CombatContent: React.FC<CombatContentProps> = ({
               onReplayCursorClick?.(e.clientX, e.clientY, 'yellow', e.timeStamp);
             }
           }}
+          // Mouse only, as the plugin reads the mouse: a touch has no hover to show.
+          onPointerEnter={(e) => e.pointerType === 'mouse' && setSpecBarHovered(true)}
+          onPointerLeave={() => setSpecBarHovered(false)}
           style={{
             position: 'absolute',
             left: L.specBar.x,
@@ -519,11 +554,29 @@ export const CombatContent: React.FC<CombatContentProps> = ({
               textShadow: specVisuallyActive ? SHADOW : 'none',
             }}
           >
-            {soulreaperStacks === undefined
-              ? `Special Attack: ${Math.floor(specialAttackPercent)}%`
-              : `Special Attack: ${soulreaperStacks}/${SOULREAPER_MAX_STACKS}`}
+            {specBarUtilities?.hideSpecBarText
+              ? null
+              : soulreaperStacks === undefined
+                ? `Special Attack: ${Math.floor(specialAttackPercent)}%`
+                : `Special Attack: ${soulreaperStacks}/${SOULREAPER_MAX_STACKS}`}
           </div>
+          {specBarHighlight && (
+            <SpecBarHighlight
+              color={specBarHighlight}
+              fillOpacity={specBarUtilities?.fillOpacity ?? 0}
+              left={L.specBarBorder.x - L.specBar.x}
+              top={L.specBarBorder.y - L.specBar.y}
+            />
+          )}
         </button>
+      )}
+      {!hasSpec && specBarUtilities?.borderWithoutSpecWeapon && (
+        <SpecBarHighlight
+          color={specBarUtilities.idleColor}
+          fillOpacity={specBarUtilities.fillOpacity}
+          left={L.specBarBorder.x}
+          top={L.specBarBorder.y}
+        />
       )}
 
       <div

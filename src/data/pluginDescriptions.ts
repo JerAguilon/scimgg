@@ -36,6 +36,7 @@ export const PLUGIN_DESCRIPTIONS = {
   npcHighlights: 'Highlights the NPCs you choose, and their true tiles.',
   prayer: 'Sweeps a line across the prayer orb each tick, for flicking.',
   prayerFlickHelper: 'Shows where in each tick your prayer presses landed.',
+  specBarUtilities: 'Highlights the special attack bar while you hover it or it is armed.',
   statusBars: 'Hitpoints and prayer bars on either side of the inventory.',
   stretchedMode: 'Sets how large the interface is drawn.',
   tickAudioMetronome: 'Plays a soft tick-tock on every game tick.',

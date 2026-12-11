@@ -41,6 +41,11 @@ import {
 } from '../types/pillarAdditions';
 import { BOOLEAN_MECHANICS_KEY_SET, type MechanicsConfig } from '../types/simulation';
 import {
+  DEFAULT_SPEC_BAR_UTILITIES_OPTIONS,
+  parseSpecBarUtilitiesOptions,
+  type SpecBarUtilitiesOptions,
+} from '../types/specBarUtilities';
+import {
   clampTileGridWidth,
   DEFAULT_TILE_GRID_COLOR,
   DEFAULT_TILE_GRID_OPACITY,
@@ -535,6 +540,9 @@ export interface PersistedSettings {
   /** Entity Hider plugin (RuneLite's): the switch, and what it hides while on. Presentation only. */
   entityHiderEnabled: boolean;
   entityHider: EntityHiderOptions;
+  /** Spec Bar Utilities plugin (the plugin-hub one): the switch and its options. Presentation only. */
+  specBarUtilitiesEnabled: boolean;
+  specBarUtilities: SpecBarUtilitiesOptions;
   /** TzHaar HP Tracker plugin (the plugin-hub one), the basics of its config. Presentation only. */
   tzhaarHpTrackerEnabled: boolean;
   tzhaarHpTracker: TzhaarHpTrackerOptions;
@@ -840,6 +848,8 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   statusBarsShowValues: true,
   entityHiderEnabled: false,
   entityHider: DEFAULT_ENTITY_HIDER_OPTIONS,
+  specBarUtilitiesEnabled: false,
+  specBarUtilities: DEFAULT_SPEC_BAR_UTILITIES_OPTIONS,
   tzhaarHpTrackerEnabled: false,
   tzhaarHpTracker: DEFAULT_TZHAAR_HP_TRACKER_OPTIONS,
   infernoAdditionsEnabled: false,
@@ -1368,6 +1378,8 @@ const PersistedSettingsShape = {
   statusBarsShowValues: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.statusBarsShowValues),
   entityHiderEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.entityHiderEnabled),
   entityHider: z.unknown().transform(parseEntityHiderOptions),
+  specBarUtilitiesEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.specBarUtilitiesEnabled),
+  specBarUtilities: z.unknown().transform(parseSpecBarUtilitiesOptions),
   tzhaarHpTrackerEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.tzhaarHpTrackerEnabled),
   tzhaarHpTracker: z.unknown().transform(parseTzhaarHpTrackerOptions),
   infernoAdditionsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.infernoAdditionsEnabled),

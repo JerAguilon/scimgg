@@ -214,6 +214,10 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   onEntityHiderToggle: noop,
   entityHider: PERSISTED_SETTINGS_DEFAULTS.entityHider,
   onEntityHiderOptionToggle: noop,
+  specBarUtilitiesEnabled: PERSISTED_SETTINGS_DEFAULTS.specBarUtilitiesEnabled,
+  onSpecBarUtilitiesToggle: noop,
+  specBarUtilities: PERSISTED_SETTINGS_DEFAULTS.specBarUtilities,
+  onSpecBarUtilitiesChange: noop,
   tzhaarHpTrackerEnabled: PERSISTED_SETTINGS_DEFAULTS.tzhaarHpTrackerEnabled,
   onTzhaarHpTrackerToggle: noop,
   tzhaarHpTracker: PERSISTED_SETTINGS_DEFAULTS.tzhaarHpTracker,
@@ -772,6 +776,31 @@ describe('PluginsPanel Status Bars values', () => {
     fireEvent.click(reset);
 
     expect(onStatusBarsShowValuesToggle).toHaveBeenCalledOnce();
+  });
+});
+
+describe('PluginsPanel Spec Bar Utilities', () => {
+  it("lists the plugin's options with its defaults, changing one by key", () => {
+    const onSpecBarUtilitiesChange = vi.fn();
+    const { container } = render(<PluginsPanel {...baseProps} onSpecBarUtilitiesChange={onSpecBarUtilitiesChange} />);
+    const row = expandPluginRow(container, 'Spec Bar Utilities');
+    const expected: Array<[string, string]> = [
+      ['Enable Hover Effect', 'true'],
+      ['Enable Click Effect', 'true'],
+      ['Enable Idle Border', 'false'],
+      ['Hide Spec Bar Text', 'false'],
+      ['Border Without Spec Weapon', 'false'],
+    ];
+
+    for (const [label, checked] of expected) {
+      expect(checkboxByLabel(row, label).getAttribute('aria-checked')).toBe(checked);
+    }
+    fireEvent.click(checkboxByLabel(row, 'Enable Idle Border'));
+
+    expect(onSpecBarUtilitiesChange).toHaveBeenCalledExactlyOnceWith({
+      ...PERSISTED_SETTINGS_DEFAULTS.specBarUtilities,
+      idleBorder: true,
+    });
   });
 });
 

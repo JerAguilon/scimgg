@@ -51,6 +51,7 @@ import type { EquipmentStats } from '../../types/equipmentStats';
 import type { EquipmentPanelView, SettingsSubTab } from '../../types/gamePanelViews';
 import type { Inventory } from '../../types/inventory';
 import type { PrayerState, PrayerType, SimulationState } from '../../types/simulation';
+import type { SpecBarUtilitiesOptions } from '../../types/specBarUtilities';
 import type { SpellbookType } from '../../types/spellbook';
 import { loadCachedImage } from '../../util/imageCache';
 import { useContextMenu } from '../ContextMenu';
@@ -378,6 +379,8 @@ interface GamePanelProps {
   onSwapInventorySlots?: (fromIndex: number, toIndex: number) => void;
   inventoryTags?: Record<string, string>;
   showInventoryTags?: boolean;
+  /** Spec Bar Utilities' options, or `null` while the plugin is off. */
+  specBarUtilities?: SpecBarUtilitiesOptions | null;
   antiDragEnabled?: boolean;
   dragOnShiftOnly?: boolean;
   antiDragDelay?: number;
@@ -632,6 +635,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
   onSwapInventorySlots,
   inventoryTags,
   showInventoryTags,
+  specBarUtilities = null,
   antiDragEnabled,
   dragOnShiftOnly,
   antiDragDelay,
@@ -1117,6 +1121,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
             onSpecialAttackToggle={onSpecialAttackToggle}
             onReplayCursorClick={onReplayCursorClick}
             hasSpecialAttack={hasSpecialAttack}
+            specBarUtilities={specBarUtilities}
             selectedAttackStyleIndex={selectedAttackStyleIndex}
             onAttackStyleChange={onAttackStyleChange}
             objTypeLoader={objTypeLoader}
