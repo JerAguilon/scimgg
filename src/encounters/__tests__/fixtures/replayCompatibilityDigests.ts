@@ -310,5 +310,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=24,great_olm=4': '15ab2964',
     'engine=25,great_olm=4': '15ab2964',
     'engine=27,great_olm=4': '15ab2964',
+    // The Start Interlude is 9 to 12 ticks, drawn from the encounter seed.
+    'engine=27,great_olm=5': 'eefb19bf',
   },
 };

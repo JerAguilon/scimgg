@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { isGreatOlmSnapshot } from '../../../core/encounters/snapshot';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { createOlmTestObjTypeLoader, waitForOpeningRise } from '../../../encounters/greatOlm/__tests__/olmTestHelpers';
-import { OLM_ATTACKABLE_HIGHLIGHT_COLOR } from '../../../encounters/greatOlm/attackableHighlight';
+import {
+  OLM_ATTACKABLE_HIGHLIGHT_COLOR,
+  OLM_UNATTACKABLE_HIGHLIGHT_COLOR,
+} from '../../../encounters/greatOlm/attackableHighlight';
 import { OLM_NPC_SPAWNS, OLM_WALL_LOC_PLACEMENTS } from '../../../encounters/greatOlm/constants';
 import {
   OLM_HIGHLIGHT_ATTACKABLE_KEY,
@@ -221,7 +224,6 @@ function pickNpcAtWorldPoint(
 describe('OlmSceneCompositor clickbox substitution', () => {
   it('binds Head to posed LOC mesh while giving Left and Right Claws full 5×5 footprint boxes', async () => {
     const engine = new SimulationEngine({ encounter: new GreatOlmEncounter(1) });
-    // Attackable Highlight off: it poses the claw models to paint them, and this test is about picking.
     engine.setMechanicsConfig({
       [OLM_SIDE_KEY]: 'east',
       [OLM_START_PHASE_KEY]: '1',
@@ -920,25 +922,28 @@ describe('OlmSceneCompositor attackable highlight', () => {
     if (!isGreatOlmSnapshot(state.encounter)) throw new Error('Expected GreatOlm snapshot');
     return { state, encounter: state.encounter };
   };
-  const highlightedIds = (compositor: OlmSceneCompositor, state: ReturnType<typeof startOlm>['state']) =>
-    compositor['encounterNpcHighlightDraws'](state, state.npcs).map((draw) => {
-      expect(draw.mode).toBe('clickbox');
-      expect(draw.color).toBe(OLM_ATTACKABLE_HIGHLIGHT_COLOR);
-      return draw.npc.id;
-    });
+  const highlightColors = (compositor: OlmSceneCompositor, state: ReturnType<typeof startOlm>['state']) =>
+    Object.fromEntries(
+      compositor['encounterNpcHighlightDraws'](state, state.npcs).map((draw) => {
+        expect(draw.mode).toBe('trueTile');
+        return [draw.npc.id, draw.color];
+      }),
+    );
 
-  it('marks each part that can be hit, and none while the option is off', () => {
+  it('outlines each part that can be hit in yellow, and none while the option is off', () => {
     const compositor = new OlmSceneCompositor();
     const { state } = startOlm();
-    expect(highlightedIds(compositor, state).sort()).toEqual(
-      [OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID].sort(),
-    );
+    expect(highlightColors(compositor, state)).toEqual({
+      [OLM_HEAD_ACTOR_ID]: OLM_ATTACKABLE_HIGHLIGHT_COLOR,
+      [OLM_LEFT_CLAW_ACTOR_ID]: OLM_ATTACKABLE_HIGHLIGHT_COLOR,
+      [OLM_RIGHT_CLAW_ACTOR_ID]: OLM_ATTACKABLE_HIGHLIGHT_COLOR,
+    });
     const off = startOlm({ [OLM_HIGHLIGHT_ATTACKABLE_KEY]: false });
-    expect(highlightedIds(compositor, off.state)).toEqual([]);
+    expect(highlightColors(compositor, off.state)).toEqual({});
     compositor.dispose();
   });
 
-  it('leaves a clenched claw, a rising part and a phase transition plain', () => {
+  it('outlines a clenched claw, a rising part and a phase transition in red, and a defeated claw not at all', () => {
     const compositor = new OlmSceneCompositor();
     const { state, encounter } = startOlm();
     const withOlm = (olm: Partial<typeof encounter.state>, npcs = state.npcs) => ({
@@ -948,65 +953,25 @@ describe('OlmSceneCompositor attackable highlight', () => {
     });
 
     expect(
-      highlightedIds(compositor, withOlm({ leftClaw: { ...encounter.state.leftClaw, state: 'clenched' } })),
-    ).toEqual(expect.not.arrayContaining([OLM_LEFT_CLAW_ACTOR_ID]));
+      highlightColors(compositor, withOlm({ leftClaw: { ...encounter.state.leftClaw, state: 'clenched' } }))[
+        OLM_LEFT_CLAW_ACTOR_ID
+      ],
+    ).toBe(OLM_UNATTACKABLE_HIGHLIGHT_COLOR);
 
     const rising = state.npcs.map((npc) => ({ ...npc, targetableFromTick: state.currentTick + 6 }));
-    expect(highlightedIds(compositor, withOlm({}, rising))).toEqual([]);
+    expect(Object.values(highlightColors(compositor, withOlm({}, rising)))).toEqual([
+      OLM_UNATTACKABLE_HIGHLIGHT_COLOR,
+      OLM_UNATTACKABLE_HIGHLIGHT_COLOR,
+      OLM_UNATTACKABLE_HIGHLIGHT_COLOR,
+    ]);
 
-    expect(highlightedIds(compositor, withOlm({ transitionTicks: 4 }))).toEqual([]);
+    expect(Object.values(highlightColors(compositor, withOlm({ transitionTicks: 4 })))).not.toContain(
+      OLM_ATTACKABLE_HIGHLIGHT_COLOR,
+    );
+
+    expect(
+      highlightColors(compositor, withOlm({ rightClaw: { ...encounter.state.rightClaw, state: 'defeated' } })),
+    ).not.toHaveProperty(OLM_RIGHT_CLAW_ACTOR_ID);
     compositor.dispose();
   });
-});
-
-describeWithCache('OlmSceneCompositor real-cache attackable highlight', () => {
-  it(
-    'paints the posed head and claw models yellow, not the claws’ 5×5 click boxes',
-    async () => {
-      const { mapLoader, npcModelLoader, locModelLoader } = await openOlmRealCacheLoaders();
-      const engine = new SimulationEngine({ encounter: new GreatOlmEncounter(42) });
-      engine.setMechanicsConfig({
-        [OLM_SIDE_KEY]: 'east',
-        [OLM_START_PHASE_KEY]: '1',
-        [OLM_START_INTERLUDE_KEY]: false,
-      });
-      waitForOpeningRise(engine, engine.getState().playerPosition);
-      const state = engine.getState();
-
-      const compositor = new OlmSceneCompositor();
-      compositor.setEncounterRenderConfig(getEncounterRenderConfig('great_olm'));
-      await compositor.loadTerrain(mapLoader);
-      await compositor.loadNpc(npcModelLoader);
-      await compositor.loadLocs(locModelLoader, []);
-      const queue = compositor.build(makeRenderContext(state), DUMMY_PROJECTION, { width: 1280, height: 720, dpr: 1 });
-
-      const draws = compositor['encounterNpcHighlightDraws'](state, state.npcs);
-      expect(draws).toHaveLength(3);
-      const spawns = OLM_NPC_SPAWNS.east;
-      for (const draw of draws) {
-        const surface = draw.hitTestData;
-        expect(surface).toBeDefined();
-        if (!surface) continue;
-        expect(surface.useBoundingBox).toBe(false);
-        expect(surface.faceCount).toBeGreaterThan(100);
-        if (draw.npc.id === OLM_HEAD_ACTOR_ID) continue;
-        // The hand sits over its own 5×5 footprint, not the head's or the wall's.
-        const [x, y] = draw.npc.id === OLM_LEFT_CLAW_ACTOR_ID ? spawns.leftClaw : spawns.rightClaw;
-        const center = visibleWorldCentroid(surface);
-        expect(center.y).toBeGreaterThanOrEqual(y);
-        expect(center.y).toBeLessThanOrEqual(y + 5);
-        expect(Math.abs(center.x - (x + 2.5))).toBeLessThan(5);
-      }
-
-      const yellowMeshes = queue.commands.filter(
-        (cmd) =>
-          cmd.kind === 'mesh3d' &&
-          cmd.meshId.startsWith('npc-highlight-clickbox-') &&
-          cmd.meshId.includes(`${OLM_ATTACKABLE_HIGHLIGHT_COLOR}-surface`),
-      );
-      expect(yellowMeshes).toHaveLength(3);
-      compositor.dispose();
-    },
-    REAL_CACHE_TEST_TIMEOUT_MS,
-  );
 });

@@ -12,6 +12,9 @@ export type OlmAttackablePart = 'head' | 'leftClaw' | 'rightClaw';
  */
 export const OLM_ATTACKABLE_HIGHLIGHT_COLOR = '#ffd400';
 
+/** A part up on the wall that a hit would not land on yet: rising, regaining, clenched or crippled. */
+export const OLM_UNATTACKABLE_HIGHLIGHT_COLOR = '#ff2020';
+
 /**
  * Which part `npc` is, when a hit on it would land this tick, by the same rules as the encounter's
  * `resolvePlayerHitOnOlm`: no part between the last claw's death and the rise (`transitionTicks`) or
@@ -30,4 +33,25 @@ export function olmAttackablePart(
   if (npc.id === OLM_LEFT_CLAW_ACTOR_ID) return state.leftClaw.state === 'active' ? 'leftClaw' : undefined;
   if (npc.id === OLM_RIGHT_CLAW_ACTOR_ID) return state.rightClaw.state === 'active' ? 'rightClaw' : undefined;
   return undefined;
+}
+
+/** Whether `npc` is an Olm part showing on the wall: not hidden, fallen or defeated. */
+function isOlmPartShown(state: GreatOlmPublicState, npc: NpcSnapshot): boolean {
+  if (!npc.alive || state.isComplete) return false;
+  if (npc.id === OLM_HEAD_ACTOR_ID) return state.head.state !== 'hidden' && state.head.state !== 'fallen';
+  if (npc.id === OLM_LEFT_CLAW_ACTOR_ID)
+    return state.leftClaw.state !== 'hidden' && state.leftClaw.state !== 'defeated';
+  if (npc.id === OLM_RIGHT_CLAW_ACTOR_ID) {
+    return state.rightClaw.state !== 'hidden' && state.rightClaw.state !== 'defeated';
+  }
+  return false;
+}
+
+/**
+ * The Attackable Highlight colour for `npc`: yellow while a hit on it would land (`olmAttackablePart`),
+ * red while it shows on the wall but would not, undefined while it is not shown.
+ */
+export function olmPartHighlightColor(state: GreatOlmPublicState, npc: NpcSnapshot, tick: number): string | undefined {
+  if (!isOlmPartShown(state, npc)) return undefined;
+  return olmAttackablePart(state, npc, tick) ? OLM_ATTACKABLE_HIGHLIGHT_COLOR : OLM_UNATTACKABLE_HIGHLIGHT_COLOR;
 }

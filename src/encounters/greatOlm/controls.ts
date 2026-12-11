@@ -66,7 +66,7 @@ export function buildGreatOlmControls(): EncounterControls {
         label: 'Start Interlude',
         group: 'aid',
         setup: true,
-        info: 'A P1, P2 or P3 start leaves the walls empty for 9 ticks before Olm rises, so you can get into position.',
+        info: 'A P1, P2 or P3 start leaves the walls empty for 9 to 12 ticks (random) before Olm rises, so you can get into position and his cycle does not always land on the same beat.',
       },
       {
         key: 'olmMageHandDead',
@@ -85,7 +85,7 @@ export function buildGreatOlmControls(): EncounterControls {
         key: OLM_HIGHLIGHT_ATTACKABLE_KEY,
         label: 'Attackable Highlight',
         group: 'aid',
-        info: 'Highlights the head and claws in yellow while they can be attacked. A part rising, clenched or down is left plain.',
+        info: 'Outlines the head and claws’ true tiles: red while a part is up but cannot be hit yet (rising, clenched, crippled), yellow once it can.',
       },
       {
         key: 'olmInfiniteClawHp',

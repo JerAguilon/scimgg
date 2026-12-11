@@ -1648,8 +1648,9 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(headActions).toEqual([7, 15]);
   });
 
-  it('Start Interlude leaves the walls empty for 9 ticks, then P1 rises, opens at 15 and acts at 16', () => {
+  it('Start Interlude leaves the walls empty, then P1 rises, opens at rise + 6 and acts at rise + 7', () => {
     const engine = makeEngine({ olmAttacks: true, olmSpecials: true, olmStartInterlude: true }, [37, 41], 86);
+    const interlude = olmState(engine).interludeTicks;
     const controller = new OlmSceneObjectController();
     const wallLocs = () =>
       controller
@@ -1660,11 +1661,11 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     let crystals = 0;
     expect(engine.getState().npcs).toEqual([]);
     expect(wallLocs()).not.toContain(OLM_HEAD_ACTIVE_LOC_ID);
-    while (engine.getState().currentTick < 16) {
+    while (engine.getState().currentTick < interlude + 7) {
       engine.advanceTick([37, 41]);
       const tick = engine.getState().currentTick;
       const events = engine.getLastTickEvents();
-      if (tick < 9) {
+      if (tick < interlude) {
         expect(engine.getState().npcs).toEqual([]);
         expect(wallLocs()).not.toContain(OLM_HEAD_ACTIVE_LOC_ID);
       }
@@ -1674,16 +1675,17 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       if (head.seqStartTick === tick && head.seqId === OLM_SEQS.headNormal.attackMiddle) headActions.push(tick);
     }
     for (const id of [OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID]) {
-      expect(engine.getState().npcs.find((n) => n.id === id)?.targetableFromTick).toBe(15);
+      expect(engine.getState().npcs.find((n) => n.id === id)?.targetableFromTick).toBe(interlude + 6);
     }
-    expect(riseEvents).toEqual([10]);
-    expect(headActions).toEqual([16]);
+    expect(riseEvents).toEqual([interlude + 1]);
+    expect(headActions).toEqual([interlude + 7]);
     // A P1 start stands in for the barrier entry, which has no falling crystals.
     expect(crystals).toBe(0);
   });
 
   it('Start Interlude on a P2 start keeps the transition crystal waves up to the rise, then acts at rise + 10', () => {
     const engine = makeEngine({ olmAttacks: true, olmSpecials: true, olmStartPhase: '2', olmStartInterlude: true });
+    const interlude = olmState(engine).interludeTicks;
     const waves: [number, number][] = [];
     const headActions: number[] = [];
     const actionSeqs = new Set<number>([
@@ -1691,7 +1693,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       OLM_SEQS.headNormal.turnMiddleToLeft,
       OLM_SEQS.headNormal.turnMiddleToRight,
     ]);
-    while (engine.getState().currentTick < 20) {
+    while (engine.getState().currentTick < interlude + 11) {
       engine.advanceTick([37, 41]);
       const tick = engine.getState().currentTick;
       const crystals = projectilesOf(engine.getLastTickEvents(), OLM_SPOTANIMS.fallingCrystal).length;
@@ -1699,14 +1701,22 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       const head = olmState(engine).head;
       if (head.seqStartTick === tick && actionSeqs.has(head.seqId)) headActions.push(tick);
     }
-    expect(waves).toEqual([
-      [1, 1],
-      [3, 3],
-      [5, 1],
-      [7, 3],
-      [9, 1],
-    ]);
-    expect(headActions).toEqual([19]);
+    // Every 2 ticks up to and including the rise, opening on the single crystal and alternating with three.
+    const waveTicks: number[] = [];
+    for (let tick = interlude; tick >= 1; tick -= 2) waveTicks.unshift(tick);
+    expect(waves).toEqual(waveTicks.map((tick, i) => [tick, i % 2 === 0 ? 1 : 3]));
+    expect(headActions).toEqual([interlude + 10]);
+  });
+
+  it('Start Interlude lasts 9 to 12 ticks, each length drawn from the seed', () => {
+    const lengths = new Set<number>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const engine = makeEngine({ olmStartInterlude: true }, [37, 41], seed);
+      lengths.add(olmState(engine).interludeTicks);
+      const again = makeEngine({ olmStartInterlude: true }, [37, 41], seed);
+      expect(olmState(again).interludeTicks).toBe(olmState(engine).interludeTicks);
+    }
+    expect([...lengths].sort((a, b) => a - b)).toEqual([9, 10, 11, 12]);
   });
 
   it('starts the Head Phase at once even with Start Interlude on', () => {

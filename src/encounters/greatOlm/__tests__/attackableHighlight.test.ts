@@ -3,7 +3,12 @@ import { isGreatOlmSnapshot } from '../../../core/encounters/snapshot';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID } from '../../../npcs/olm/constants';
 import type { NpcSnapshot } from '../../../types/simulation';
-import { olmAttackablePart } from '../attackableHighlight';
+import {
+  OLM_ATTACKABLE_HIGHLIGHT_COLOR,
+  OLM_UNATTACKABLE_HIGHLIGHT_COLOR,
+  olmAttackablePart,
+  olmPartHighlightColor,
+} from '../attackableHighlight';
 import { OLM_HIGHLIGHT_ATTACKABLE_KEY, OLM_SIDE_KEY, OLM_START_INTERLUDE_KEY, OLM_START_PHASE_KEY } from '../controls';
 import { GreatOlmEncounter } from '../GreatOlmEncounter';
 import type { GreatOlmPublicState } from '../snapshot';
@@ -83,6 +88,36 @@ describe('olmAttackablePart', () => {
     const { state, olm } = startP1();
     const dead = { ...npc(state.npcs, OLM_RIGHT_CLAW_ACTOR_ID), alive: false };
     expect(olmAttackablePart(olm, dead, OLM_P1_ATTACKABLE_TICK)).toBeUndefined();
+  });
+});
+
+describe('olmPartHighlightColor', () => {
+  it('is red while a shown part rises and yellow once it can be hit', () => {
+    const { state, olm } = startP1();
+    const head = npc(state.npcs, OLM_HEAD_ACTOR_ID);
+    expect(olmPartHighlightColor(olm, head, OLM_P1_ATTACKABLE_TICK - 1)).toBe(OLM_UNATTACKABLE_HIGHLIGHT_COLOR);
+    expect(olmPartHighlightColor(olm, head, OLM_P1_ATTACKABLE_TICK)).toBe(OLM_ATTACKABLE_HIGHLIGHT_COLOR);
+  });
+
+  it.each([
+    ['clenched', OLM_UNATTACKABLE_HIGHLIGHT_COLOR],
+    ['crippled', OLM_UNATTACKABLE_HIGHLIGHT_COLOR],
+    ['hidden', undefined],
+    ['defeated', undefined],
+  ] as const)('a %s left claw is %s', (clawState, expected) => {
+    const { state, olm } = startP1();
+    const next: GreatOlmPublicState = { ...olm, leftClaw: { ...olm.leftClaw, state: clawState } };
+    expect(olmPartHighlightColor(next, npc(state.npcs, OLM_LEFT_CLAW_ACTOR_ID), OLM_P1_ATTACKABLE_TICK)).toBe(expected);
+  });
+
+  it('leaves a fallen head, a dead part and a won fight unmarked', () => {
+    const { state, olm } = startP1();
+    const head = npc(state.npcs, OLM_HEAD_ACTOR_ID);
+    expect(
+      olmPartHighlightColor({ ...olm, head: { ...olm.head, state: 'fallen' } }, head, OLM_P1_ATTACKABLE_TICK),
+    ).toBeUndefined();
+    expect(olmPartHighlightColor(olm, { ...head, alive: false }, OLM_P1_ATTACKABLE_TICK)).toBeUndefined();
+    expect(olmPartHighlightColor({ ...olm, isComplete: true }, head, OLM_P1_ATTACKABLE_TICK)).toBeUndefined();
   });
 });
 

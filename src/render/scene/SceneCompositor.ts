@@ -193,11 +193,6 @@ export interface NpcHighlightDraw {
   readonly npc: NpcSnapshot;
   readonly mode: NpcHighlightMode;
   readonly color: string;
-  /**
-   * The surface a `clickbox` highlight paints, in place of the NPC's clickbox. For an encounter whose
-   * clickbox is not the model's shape (Great Olm's claws click as a box) but whose highlight should be.
-   */
-  readonly hitTestData?: NpcHitTestData;
 }
 /** Simulation actor id of the player; projectile aims resolve it to the visual position. */
 export const PLAYER_ACTOR_ID = 'player';
@@ -4412,7 +4407,7 @@ export class SceneCompositor {
     let hitDataByActorId: Map<string, NpcHitTestData> | null = null;
     const bounds = this.getTileOverlayBounds();
 
-    for (const { npc, mode, color, hitTestData: drawnSurface } of draws) {
+    for (const { npc, mode, color } of draws) {
       const startX = Math.max(npc.position[0], bounds.minX);
       const endX = Math.min(npc.position[0] + npc.size, bounds.maxX + 1);
       const startY = Math.max(npc.position[1], bounds.minY);
@@ -4493,13 +4488,10 @@ export class SceneCompositor {
       const actorId = this.npcRenderIdOf(npc);
       // A model a hiding plugin left undrawn has no surface to paint.
       if (this.hiddenNpcRenderIds.has(actorId)) continue;
-      let hitTestData = drawnSurface;
-      if (!hitTestData) {
-        hitDataByActorId ??= new Map<string, NpcHitTestData>(
-          this.getNpcHitTestEntries().map(({ actorId, hitTestData }) => [actorId, hitTestData]),
-        );
-        hitTestData = hitDataByActorId.get(actorId);
-      }
+      hitDataByActorId ??= new Map<string, NpcHitTestData>(
+        this.getNpcHitTestEntries().map(({ actorId, hitTestData }) => [actorId, hitTestData]),
+      );
+      const hitTestData = hitDataByActorId.get(actorId);
       if (!hitTestData) continue;
 
       const { verticesX, verticesY, verticesZ, indices1, indices2, indices3, faceCount, faceColors3, modelMatrix } =
@@ -4554,7 +4546,7 @@ export class SceneCompositor {
 
       queue.commands.push({
         kind: 'mesh3d',
-        meshId: `npc-highlight-clickbox-${actorId}-${color}${drawnSurface ? '-surface' : ''}`,
+        meshId: `npc-highlight-clickbox-${actorId}-${color}`,
         materialId: 'tile-outline',
         modelMatrix,
         positions: new Float32Array(positions),

@@ -165,8 +165,14 @@ const OLM_AUTO_HEAL_DURATION_TICKS = 16;
 const OLM_PART_UNATTACKABLE_TICKS = 6;
 /** Last claw death to the head's fall (P1/P2). */
 const OLM_FALL_DELAY_TICKS = 4;
-/** Start Interlude: run start to the rise of a P1/P2/P3 start, time to get into position. */
+/**
+ * Start Interlude: run start to the rise of a P1/P2/P3 start, time to get into position, plus 0 to
+ * {@link OLM_OPENING_INTERLUDE_JITTER_TICKS} at random. Spawn to first action is fixed (open question 7),
+ * so in game the cycle's beat against the player's own varies with when the spawn lands; the jitter
+ * stands in for that so a setup start is not always on the same metronome beat.
+ */
 const OLM_OPENING_INTERLUDE_TICKS = 9;
+const OLM_OPENING_INTERLUDE_JITTER_TICKS = 3;
 /** Head fall to the next phase's rise. */
 const OLM_FALL_TO_RISE_TICKS = 34;
 /** Length of the rise LOC animations (cache 2772 seqs 7335/7383/7350/7354), which start one tick after the rise. */
@@ -626,11 +632,11 @@ export class GreatOlmEncounter implements Encounter {
    */
   private beginOpeningInterlude(tick: number): void {
     this.hidePartsBelowWall(tick);
-    this.interludeTicks = OLM_OPENING_INTERLUDE_TICKS;
+    const interlude = OLM_OPENING_INTERLUDE_TICKS + this.randomInt(0, OLM_OPENING_INTERLUDE_JITTER_TICKS);
+    this.interludeTicks = interlude;
     if (this.phase !== 1) {
-      const riseTick = tick + OLM_OPENING_INTERLUDE_TICKS;
-      const firstWave =
-        tick + (OLM_OPENING_INTERLUDE_TICKS % OLM_CRYSTAL_WAVE_INTERVAL_TICKS || OLM_CRYSTAL_WAVE_INTERVAL_TICKS);
+      const riseTick = tick + interlude;
+      const firstWave = tick + (interlude % OLM_CRYSTAL_WAVE_INTERVAL_TICKS || OLM_CRYSTAL_WAVE_INTERVAL_TICKS);
       this.crystalWaves = { nextTick: firstWave, endTick: riseTick, single: true };
     }
   }

@@ -1,11 +1,7 @@
 import type { LocWithType } from '../../cache/CacheManager';
 import { isGreatOlmSnapshot } from '../../core/encounters/snapshot';
 import type { EncounterGraphicCue } from '../../core/events/encounterVisual';
-import {
-  OLM_ATTACKABLE_HIGHLIGHT_COLOR,
-  type OlmAttackablePart,
-  olmAttackablePart,
-} from '../../encounters/greatOlm/attackableHighlight';
+import { olmPartHighlightColor } from '../../encounters/greatOlm/attackableHighlight';
 import {
   buildOlmArenaConfig,
   isInOlmFov,
@@ -20,9 +16,7 @@ import type { GreatOlmPublicState } from '../../encounters/greatOlm/snapshot';
 import {
   OLM_HEAD_ACTIVE_LOC_ID,
   OLM_HEAD_ACTOR_ID,
-  OLM_LEFT_CLAW_ACTIVE_LOC_ID,
   OLM_LEFT_CLAW_ACTOR_ID,
-  OLM_RIGHT_CLAW_ACTIVE_LOC_ID,
   OLM_RIGHT_CLAW_ACTOR_ID,
   OLM_SIZE,
 } from '../../npcs/olm/constants';
@@ -208,9 +202,8 @@ export class OlmSceneCompositor extends SceneCompositor {
   }
 
   /**
-   * Attackable Highlight: each part painted yellow while a hit on it would land (`olmAttackablePart`),
-   * none while it rises or regains, is clenched, crippled or down. Painted on the part's posed model,
-   * claws included: their clickbox is a 5×5 box, but the highlight should follow the hand.
+   * Attackable Highlight: each part's true tiles, yellow while a hit on it would land and red while it
+   * shows on the wall but would not (rising, regaining, clenched, crippled, between phases).
    */
   protected override encounterNpcHighlightDraws(
     simulationState: SimulationState,
@@ -218,35 +211,12 @@ export class OlmSceneCompositor extends SceneCompositor {
   ): readonly NpcHighlightDraw[] {
     const encounter = simulationState.encounter;
     if (!isGreatOlmSnapshot(encounter) || !encounter.visuals.highlightAttackableParts) return [];
-    const { state } = encounter;
     const draws: NpcHighlightDraw[] = [];
     for (const npc of npcs) {
-      const part = olmAttackablePart(state, npc, simulationState.currentTick);
-      if (!part) continue;
-      const surface = this.resolveOlmPartSurface(state, part);
-      draws.push({
-        npc,
-        mode: 'clickbox',
-        color: OLM_ATTACKABLE_HIGHLIGHT_COLOR,
-        ...(surface ? { hitTestData: surface } : {}),
-      });
+      const color = olmPartHighlightColor(encounter.state, npc, simulationState.currentTick);
+      if (color) draws.push({ npc, mode: 'trueTile', color });
     }
     return draws;
-  }
-
-  /** The part's posed body model, as the head's clickbox is; undefined leaves the part's own clickbox. */
-  private resolveOlmPartSurface(state: GreatOlmPublicState, part: OlmAttackablePart): NpcHitTestData | undefined {
-    const wall = OLM_WALL_LOC_PLACEMENTS[state.side];
-    const [locId, pos, anim] =
-      part === 'head'
-        ? [OLM_HEAD_ACTIVE_LOC_ID, wall.head, state.head]
-        : part === 'leftClaw'
-          ? [OLM_LEFT_CLAW_ACTIVE_LOC_ID, wall.leftClaw, state.leftClaw]
-          : [OLM_RIGHT_CLAW_ACTIVE_LOC_ID, wall.rightClaw, state.rightClaw];
-    return (
-      this.resolveOlmPartHitTestData(state.side, locId, pos, wall.rotation, anim.seqId, anim.seqStartTick, undefined) ??
-      undefined
-    );
   }
 
   private resolveOlmClawBoxHitTestData(base: NpcHitTestData): NpcHitTestData {
