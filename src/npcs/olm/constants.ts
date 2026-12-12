@@ -13,9 +13,18 @@ export const OLM_LEFT_CLAW_NPC_ID = 7555;
 /** Olmlet pet NPC (visible model 32697) used for the encounter picker portrait since 7554 is an invisible clickbox. */
 export const OLMLET_NPC_ID = 7520;
 
+/**
+ * The bar over a P3 hand that is down: an NPC with no name, the claws' clickbox model and no options
+ * (cache 2772), `7556` over the Mage (right) hand and `7557` over the Melee (left) hand (recordings).
+ */
+export const OLM_RIGHT_CLAW_REGEN_NPC_ID = 7556;
+export const OLM_LEFT_CLAW_REGEN_NPC_ID = 7557;
+
 export const OLM_HEAD_ACTOR_ID = 'olm-head';
 export const OLM_LEFT_CLAW_ACTOR_ID = 'olm-left-claw';
 export const OLM_RIGHT_CLAW_ACTOR_ID = 'olm-right-claw';
+export const OLM_LEFT_CLAW_REGEN_ACTOR_ID = 'olm-left-claw-regen';
+export const OLM_RIGHT_CLAW_REGEN_ACTOR_ID = 'olm-right-claw-regen';
 
 export const OLM_SIZE = 5;
 
@@ -34,6 +43,12 @@ export const OLM_RIGHT_CLAW_EMPTY_LOC_ID = 29888;
 
 /** Floor hazard LOCs placed dynamically during the encounter. */
 export const OLM_SMALL_CRYSTALS_LOC_ID = 30033;
+/** The crystal blocking the exit north of the room, which shatters at the Great Olm's death. */
+export const OLM_EXIT_CRYSTAL_LOC_ID = 30018;
+/** The crystal on the chest's tile (`OLM_CHEST_TILE`) until the exit is open. */
+export const OLM_CHEST_CRYSTAL_LOC_ID = 30027;
+/** The Ancient chest that takes its place (shown only: no loot). */
+export const OLM_ANCIENT_CHEST_LOC_ID = 30028;
 export const OLM_LARGE_CRYSTALS_LOC_ID = 30034;
 
 /**
@@ -106,9 +121,24 @@ export const OLM_SEQS = {
     idle: 7351,
     fall: 7352,
   },
+  /** The exit crystal (`OLM_EXIT_CRYSTAL_LOC_ID`) shattering. */
+  exitCrystal: {
+    shatter: 7506,
+  },
 } as const;
 
+/**
+ * The player's knockback as a Crystal Burst shoves them off its tile (`agilityarena_player_spikedback`;
+ * RSProx, every recorded shove). A `_SEQ` constant so `scripts/trim-cache.ts` keeps it.
+ */
+export const OLM_CRYSTAL_BURST_SHOVE_SEQ = 1114;
+
 export const OLM_SPOTANIMS = {
+  /**
+   * `raids_olm_central_shattercrystal`: a Crystal Burst tile's shatter as its large crystal goes
+   * (cache 2772: model 27229, seq 7502).
+   */
+  crystalBurstShatter: 1338,
   magicAuto: 1339,
   rangeAuto: 1340,
   magicSphere: 1341,
@@ -125,6 +155,12 @@ export const OLM_SPOTANIMS = {
   portalWhite: 1359,
   lifeSiphonPool: 1363,
   crystalShadow: 1447,
+  /** On a player struck by Life Siphon (recordings: height 124). */
+  lifeSiphonHit: 147,
+  /** A missed magic auto's splash on the player, as the auto arrives (the shared spell splash). */
+  magicSplash: 85,
+  /** On the exit crystal as it shatters at the Great Olm's death. */
+  exitCrystalShatter: 1337,
 } as const;
 
 export const OLM_SPOT_ANIM_IDS: readonly number[] = Object.values(OLM_SPOTANIMS);

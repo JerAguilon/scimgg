@@ -21,10 +21,12 @@ describe('OlmSceneObjectController', () => {
       mechanics: { olmSide: 'east', olmStartPhase: '1', olmStartInterlude: false },
       combatSeed: 123,
     });
+    // P1 opens with a rise: the active objects return 7 ticks after the parts appear.
+    for (let t = 0; t < 7; t++) engine.advanceTick(engine.getState().playerPosition);
 
     const specs = controller.update({
-      currentTick: 0,
-      interpolatedTick: 0,
+      currentTick: 7,
+      interpolatedTick: 7,
       state: engine.getState(),
       terrainHeights: null,
     });

@@ -285,6 +285,9 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=25,vardorvis=1': '94e557d6',
     'engine=26,vardorvis=1': '94e557d6',
     'engine=27,vardorvis=1': '94e557d6',
+    // The tendril's spawn hit now reaches path[0]'s 3×3; this run never stands inward of a tendril as it appears.
+    'engine=26,vardorvis=2': '94e557d6',
+    'engine=27,vardorvis=2': '94e557d6',
   },
   'vardorvis/enrage-start': {
     'engine=20,vardorvis=1': '9928de71',
@@ -295,6 +298,9 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=25,vardorvis=1': '9928de71',
     'engine=26,vardorvis=1': '9928de71',
     'engine=27,vardorvis=1': '9928de71',
+    // The tendril's spawn hit now reaches path[0]'s 3×3; this run never stands inward of a tendril as it appears.
+    'engine=26,vardorvis=2': '9928de71',
+    'engine=27,vardorvis=2': '9928de71',
   },
   'great_olm/opening-and-turn': {
     'engine=22,great_olm=1': '2018a653',
@@ -312,5 +318,11 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=27,great_olm=4': '15ab2964',
     // The Start Interlude is 9 to 12 ticks, drawn from the encounter seed.
     'engine=27,great_olm=5': 'eefb19bf',
+    // Claw specials, Life Siphon, falling crystals and the phase timing matched to recordings; the
+    // tick-23 Crystal Burst shove is a forced move that keeps the Left Claw targeted.
+    'engine=26,great_olm=3': '9be65ce2',
+    // Upstream's recorded specials, hazards and phase timing (#55) with this branch's P1 opening rise and
+    // Start Interlude, in upstream's wall objects (hidden at a rise, active 7 ticks later).
+    'engine=27,great_olm=6': '9e2b388a',
   },
 };

@@ -28,6 +28,7 @@ import {
   OLM_RIGHT_CLAW_EMPTY_LOC_ID,
   OLM_RIGHT_CLAW_NPC_ID,
   OLM_SEQS,
+  OLM_SPOTANIMS,
 } from '../../../npcs/olm/constants';
 import { LocModelLoader } from '../../../rs/config/loctype/LocModelLoader';
 import { LocModelType } from '../../../rs/config/loctype/LocModelType';
@@ -719,8 +720,10 @@ describeWithCache('OlmSceneCompositor real-cache clickboxes', () => {
         });
       };
 
-      // P1 East idle once the opening rise ends: all 3 animated LOCs include full limb vertices beyond empty cave walls.
+      // P1 East idle once the opening rise ends and the active objects return (7 ticks after the parts
+      // appear): all 3 animated LOCs include full limb vertices beyond empty cave walls.
       waitForOpeningRise(engine, [37, 48]);
+      engine.advanceTick([37, 48]);
       const p1Queue = buildCurrent();
       expect(
         opaqueVertexCount(
@@ -774,7 +777,8 @@ describeWithCache('OlmSceneCompositor real-cache clickboxes', () => {
         if (!isGreatOlmSnapshot(snap)) break;
         if (snap.state.transitionTicks > 0) sawTransition = true;
         if (snap.state.phase === 2 && snap.state.risingTicks > 0) sawRising = true;
-        if (snap.state.phase === 2 && snap.state.risingTicks === 0) {
+        // The active wall objects replace the hidden ones a tick after the parts become attackable.
+        if (snap.state.phase === 2 && snap.state.risingTicks === 0 && snap.state.head.loc === 'active') {
           p2IdleQueue = queue;
           break;
         }
@@ -973,5 +977,32 @@ describe('OlmSceneCompositor attackable highlight', () => {
       highlightColors(compositor, withOlm({ rightClaw: { ...encounter.state.rightClaw, state: 'defeated' } })),
     ).not.toHaveProperty(OLM_RIGHT_CLAW_ACTOR_ID);
     compositor.dispose();
+  });
+});
+
+describe('OlmSceneCompositor stale cues', () => {
+  it("drops the cues of a fight a phase chip replaced, and the hazards' at the head's death but not its autos", () => {
+    const engine = new SimulationEngine({ encounter: new GreatOlmEncounter(1) });
+    engine.setMechanicsConfig({ [OLM_SIDE_KEY]: 'east', [OLM_START_PHASE_KEY]: '3', [OLM_START_INTERLUDE_KEY]: false });
+    const compositor = new OlmSceneCompositor();
+    const filterOf = () => compositor['encounterEffectFilter'](engine.getState());
+    expect(filterOf()).toBeUndefined();
+    engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-life-siphon' });
+    engine.advanceTick([33, 44]);
+    // The P1 chip between ticks 1 and 2: the siphon's pools (1363), already handed to the cue player, go.
+    engine.applyBossHpPreset(800, '1');
+    const afterJump = filterOf()!;
+    expect(afterJump(OLM_SPOTANIMS.lifeSiphonPool, 1)).toBe(false);
+    expect(afterJump(OLM_SPOTANIMS.magicAuto, 1)).toBe(false);
+    expect(afterJump(OLM_SPOTANIMS.lifeSiphonPool, 2)).toBe(true);
+
+    engine.applyBossHpPreset(800, 'head');
+    engine.advanceTick([33, 44]);
+    engine.setBossHp(0);
+    engine.advanceTick([33, 44]);
+    const afterDeath = filterOf()!;
+    expect(afterDeath(OLM_SPOTANIMS.fallingCrystal, 2)).toBe(false);
+    expect(afterDeath(OLM_SPOTANIMS.magicAuto, 2)).toBe(true);
+    expect(afterDeath(OLM_SPOTANIMS.exitCrystalShatter, 2)).toBe(true);
   });
 });

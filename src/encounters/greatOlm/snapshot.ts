@@ -1,6 +1,10 @@
 import type { OlmCycleStep, OlmHeadDirection, OlmPhase, OlmSide } from './constants';
 
+/** The wall object a part shows: its active LOC, the hidden one (below the wall) or the empty pocket. */
+export type OlmPartLoc = 'active' | 'hidden' | 'empty';
+
 export interface OlmHeadPartSnapshot {
+  readonly loc: OlmPartLoc;
   readonly state: 'active' | 'hidden' | 'fallen';
   readonly seqId: number;
   readonly seqStartTick: number;
@@ -8,6 +12,7 @@ export interface OlmHeadPartSnapshot {
 }
 
 export interface OlmLeftClawSnapshot {
+  readonly loc: OlmPartLoc;
   readonly state: 'active' | 'clenched' | 'crippled' | 'defeated' | 'hidden';
   readonly clenchTicks: number;
   readonly crippleTicks: number;
@@ -17,6 +22,7 @@ export interface OlmLeftClawSnapshot {
 }
 
 export interface OlmRightClawSnapshot {
+  readonly loc: OlmPartLoc;
   readonly state: 'active' | 'crippled' | 'defeated' | 'hidden';
   readonly crippleTicks: number;
   readonly seqId: number;
@@ -81,7 +87,20 @@ export interface GreatOlmPublicState {
   readonly portals: readonly OlmPortalSnapshot[];
   readonly fallingCrystals: readonly OlmFallingCrystalSnapshot[];
   readonly lifeSiphons: readonly OlmLifeSiphonSnapshot[];
-  readonly playerFrozenTicks: number;
+  /** The tick the exit crystal starts to shatter, once the head has died. */
+  readonly exitCrystalShatterTick: number | null;
+  /** The cues the renderer drops: those of a fight a phase jump rebuilt, or of hazards the head's death cleared. */
+  readonly cueCut: OlmCueCut | null;
+}
+
+/**
+ * Olm's cues issued before `beforeTick` are stale (the exit's are never issued before it). The head's
+ * autos are cut only with the fight a jump replaced (`includesAutos`): after the head's death they
+ * still land.
+ */
+export interface OlmCueCut {
+  readonly beforeTick: number;
+  readonly includesAutos: boolean;
 }
 
 export interface GreatOlmVisuals {
