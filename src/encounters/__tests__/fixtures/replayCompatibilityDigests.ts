@@ -321,8 +321,16 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Claw specials, Life Siphon, falling crystals and the phase timing matched to recordings; the
     // tick-23 Crystal Burst shove is a forced move that keeps the Left Claw targeted.
     'engine=26,great_olm=3': '9be65ce2',
+    // Acid phase added (olmElement: 'acid', Acid Drip / Acid Spray, snapshot element & acidPools fields).
+    'engine=26,great_olm=4': '239034d7',
+    // Flame phase added (Flame Wall NPC 7558, Deep Burn, snapshot flameWalls & burnTicksRemaining fields).
+    'engine=26,great_olm=5': '43db74b0',
+    // Crystal phase added (Crystal Bomb LOC 29766, Targeted Falling Crystals, snapshot crystalBombs field).
+    'engine=26,great_olm=6': '65ed2732',
     // Upstream's recorded specials, hazards and phase timing (#55) with this branch's P1 opening rise and
     // Start Interlude, in upstream's wall objects (hidden at a rise, active 7 ticks later).
     'engine=27,great_olm=6': '9e2b388a',
+    // Gorzoid's element phases (Acid, Flame, Crystal; #101-#103) on top of version 6.
+    'engine=27,great_olm=7': '63194b16',
   },
 };

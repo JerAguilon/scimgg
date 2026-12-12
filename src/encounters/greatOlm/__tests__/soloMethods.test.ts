@@ -253,7 +253,14 @@ function runMage30(
 
   const session = startSoloOlmSession(
     tiles.pinky,
-    { olmSide: side, olmStartPhase: '1', olmStartInterlude: false, olmAttacks: true, olmSpecials: true },
+    {
+      olmSide: side,
+      olmStartPhase: '1',
+      olmStartInterlude: false,
+      olmElement: 'crystal',
+      olmAttacks: true,
+      olmSpecials: true,
+    },
     options.equipment ?? SANG_GEAR,
     { seed: options.seed ?? 3001, prepotOverload: options.prepotOverload ?? true },
   );
@@ -372,6 +379,7 @@ function runEastMelee41(
       olmSide: 'east',
       olmStartPhase: '1',
       olmStartInterlude: false,
+      olmElement: 'crystal',
       olmMageHandDead: true,
       olmAttacks: true,
       olmSpecials: true,

@@ -31,6 +31,7 @@ const CLICK_THROUGH_GLASS: Readonly<Record<string, string>> = {
   'components/DetailedDpsOverlay.css': 'components/DetailedDpsOverlay.tsx',
   'components/PrayerFlickOverlay.css': 'components/PrayerFlickOverlay.tsx',
   'components/ZukSetTimerOverlay.css': 'components/ZukSetTimerOverlay.tsx',
+  'encounters/greatOlm/OlmCycleOverlay.css': 'encounters/greatOlm/OlmCycleOverlay.tsx',
 };
 
 /** Interactive surfaces, each the rule that paints its fill, which must be an opaque token. */
@@ -203,10 +204,16 @@ describe('surface opacity (DESIGN.md, Opacity)', () => {
     expect(offenders, 'translucent fill outside a click-through overlay: make it opaque, or list it').toEqual([]);
   });
 
-  it.each(Object.entries(CLICK_THROUGH_GLASS))('renders the glass in %s click-through (%s)', (_, component) => {
+  it.each(Object.entries(CLICK_THROUGH_GLASS))('renders the glass in %s click-through (%s)', (css, component) => {
     const source = readFileSync(join(SRC, component), 'utf8');
-    // DraggablePanel's passthrough layer is `pointer-events: none` until Alt makes it movable.
-    expect(source).toMatch(/\bpointerPassthrough\b(?!\s*=\s*\{false\})/);
+    if (/\bDraggablePanel\b/.test(source)) {
+      // DraggablePanel's passthrough layer is `pointer-events: none` until Alt makes it movable.
+      expect(source).toMatch(/\bpointerPassthrough\b(?!\s*=\s*\{false\})/);
+    } else {
+      // An overlay that never moves takes no pointer input at all.
+      expect(withoutCssComments(readFileSync(join(SRC, css), 'utf8'))).toMatch(/pointer-events\s*:\s*none/);
+      expect(source).not.toMatch(/pointerEvents\s*:\s*'auto'|pointer-events\s*:\s*auto/);
+    }
   });
 
   it.each(OPAQUE_SURFACES)('paints %s %s with an opaque fill and no blur', (file, selector) => {

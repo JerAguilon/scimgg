@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isGreatOlmSnapshot } from '../../../core/encounters/snapshot';
 import type { EncounterPlayerAttackContext } from '../../../core/encounters/types';
 import { SimulationEngine } from '../../../core/SimulationEngine';
+import type { WorldState } from '../../../core/WorldState';
 import { OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID, OLM_SEQS } from '../../../npcs/olm/constants';
 import { type Coordinate, PrayerType } from '../../../types/simulation';
 import {
@@ -223,6 +224,32 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
     }
     expect(advances.length).toBeGreaterThanOrEqual(5);
     expect(predicted).toEqual(advances);
+  });
+
+  it('keeps counting on the Attack Cycle Overlay after the last P1 claw dies, while the head still acts before its fall', () => {
+    const engine = createOlmTestEngine([37, 40], { olmMageHandDead: true, [OLM_CYCLE_OVERLAY_KEY]: true });
+    const countdown = () => {
+      const snapshot = engine.getEncounterSnapshot();
+      return isGreatOlmSnapshot(snapshot) ? (snapshot.visuals.cycleOverlay?.ticksToNextAction ?? null) : null;
+    };
+    waitForOpeningRise(engine, [37, 40]);
+    (Reflect.get(engine, 'worldState') as WorldState).getNpc(OLM_LEFT_CLAW_ACTOR_ID)!.vitals.hp = 1;
+    engine.setEquipment({ weapon: 22978 });
+    engine.setSelectedAttackStyleIndex(0);
+    engine.setAttackTarget(OLM_LEFT_CLAW_ACTOR_ID);
+    let shownInTransition = 0;
+    let previousStep = olmState(engine).cycleStep;
+    for (let t = 0; t < 30; t++) {
+      const before = countdown();
+      engine.advanceTick([37, 40]);
+      const snap = olmState(engine);
+      if (before === 1) expect(snap.cycleStep).not.toBe(previousStep);
+      else if (snap.transitionTicks > 0) expect(snap.cycleStep).toBe(previousStep);
+      if (snap.transitionTicks > 0 && countdown() !== null) shownInTransition++;
+      previousStep = snap.cycleStep;
+    }
+    expect(olmState(engine).transitionTicks).toBeGreaterThan(0);
+    expect(shownInTransition).toBeGreaterThan(0);
   });
 
   it('keeps a standard step on the Attack Cycle Overlay through a turn, until the head attacks 4 ticks later', () => {
