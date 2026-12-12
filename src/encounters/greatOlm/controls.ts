@@ -7,6 +7,7 @@ export const OLM_START_PHASE_KEY = 'olmStartPhase';
 export const OLM_SIDE_KEY = 'olmSide';
 export const OLM_HIGHLIGHT_ATTACKABLE_KEY = 'olmHighlightAttackable';
 export const OLM_START_INTERLUDE_KEY = 'olmStartInterlude';
+export const OLM_CYCLE_OVERLAY_KEY = 'olmCycleOverlay';
 
 /** Olm's phases, as the `Start Phase` setup choice and the phase chips name them. */
 const OLM_PHASE_CHOICES = [
@@ -37,6 +38,7 @@ export function buildGreatOlmControls(): EncounterControls {
       olmMageHandDead: false,
       olmShowFov: false,
       [OLM_HIGHLIGHT_ATTACKABLE_KEY]: true,
+      [OLM_CYCLE_OVERLAY_KEY]: false,
       olmInfiniteClawHp: false,
       [OLM_START_PHASE_KEY]: '1',
       [OLM_SIDE_KEY]: 'east',
@@ -86,6 +88,12 @@ export function buildGreatOlmControls(): EncounterControls {
         label: 'Attackable Highlight',
         group: 'aid',
         info: 'Outlines the head and claws’ true tiles: red while a part is up but cannot be hit yet (rising, clenched, crippled), yellow once it can.',
+      },
+      {
+        key: OLM_CYCLE_OVERLAY_KEY,
+        label: 'Attack Cycle Overlay',
+        group: 'aid',
+        info: 'Shows Great Olm’s 4-tick cycle (standard, null, standard, special) with the step coming next highlighted and the ticks until it.',
       },
       {
         key: 'olmInfiniteClawHp',

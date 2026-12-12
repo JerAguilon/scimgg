@@ -49,6 +49,7 @@ import { DUKE_KIND, VARDORVIS_KIND } from './catalog';
 import { FIRST_COLOSSEUM_WAVE, LAST_COLOSSEUM_WAVE } from './colosseum/waves/waveTable';
 import { DUKE_SEQS } from './duke/constants';
 import { OLM_SIDE_KEY } from './greatOlm/controls';
+import { OlmCycleOverlay } from './greatOlm/OlmCycleOverlay';
 import { FIRST_INFERNO_WAVE, INFERNO_PRACTICE_START_TILE, WAVE_67_JAD_TILE, ZUK_WAVE } from './inferno/constants';
 import { INFERNO_START_WAVE_KEY } from './inferno/controls';
 import { ENCOUNTER_CORE_MODULES, encounterKindsOf } from './modules';
@@ -398,6 +399,8 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
     // Default start is East wall: face east (yaw 270) across the arena from the southern entrance.
     defaultCamera: { yaw: 270, pitch: -52, zoom: 220 },
     setupCameras: [{ mechanics: { [OLM_SIDE_KEY]: 'west' }, camera: { yaw: 90, pitch: -52, zoom: 220 } }],
+    // The Attack Cycle Overlay option; display only, so it never blocks the game view.
+    interfaceOverlay: OlmCycleOverlay,
     presentation: {
       title: 'Great Olm',
       tagline: 'Chambers of Xeric · Final Boss',

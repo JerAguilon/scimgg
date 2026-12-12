@@ -86,12 +86,13 @@ import {
 } from './constants';
 import {
   buildGreatOlmControls,
+  OLM_CYCLE_OVERLAY_KEY,
   OLM_HIGHLIGHT_ATTACKABLE_KEY,
   OLM_SIDE_KEY,
   OLM_START_INTERLUDE_KEY,
   OLM_START_PHASE_KEY,
 } from './controls';
-import type { GreatOlmPublicState } from './snapshot';
+import type { GreatOlmPublicState, OlmCycleOverlayState } from './snapshot';
 
 const seedsSchema = z.object({ encounterSeed: z.number().int().min(0).max(0xffffffff) }).strict();
 
@@ -2162,6 +2163,29 @@ export class GreatOlmEncounter implements Encounter {
     return this.shuffleInPlace(candidates).slice(0, count);
   }
 
+  /**
+   * The next 4-tick action and the ticks until it, following `completeNpcBand`'s order: the rise
+   * starts on the interlude's last tick, and the first action follows the rise by the phase's first gap.
+   * A turn on a standard step carries that attack into the next NULL or SPECIAL step (`shiftedAuto`),
+   * so the standard step stays the one shown until the head attacks.
+   */
+  private cycleOverlayState(): OlmCycleOverlayState | null {
+    if (this.isComplete || this.transitionTicks > 0) return null;
+    const firstGap =
+      this.phase === 1 ? OLM_P1_FIRST_ACTION_TICKS - OLM_PART_UNATTACKABLE_TICKS : OLM_ACTION_INTERVAL_TICKS;
+    const ticksToNextAction =
+      this.interludeTicks > 0
+        ? this.interludeTicks + OLM_PART_UNATTACKABLE_TICKS + firstGap
+        : this.risingTicks > 0
+          ? this.risingTicks + firstGap
+          : this.headActionTimer;
+    const step =
+      this.shiftedAuto && (this.cycleStep === OLM_CYCLE_STEP.NULL || this.cycleStep === OLM_CYCLE_STEP.SPECIAL)
+        ? ((this.cycleStep - 1) as OlmCycleStep)
+        : this.cycleStep;
+    return { step, ticksToNextAction };
+  }
+
   getSnapshot(ctx: EncounterSnapshotContext): GreatOlmSnapshot {
     const state: GreatOlmPublicState = {
       phase: this.phase,
@@ -2224,6 +2248,7 @@ export class GreatOlmEncounter implements Encounter {
       visuals: {
         showFovOverlay: ctx.mechanics.olmShowFov === true,
         highlightAttackableParts: ctx.mechanics[OLM_HIGHLIGHT_ATTACKABLE_KEY] !== false,
+        cycleOverlay: ctx.mechanics[OLM_CYCLE_OVERLAY_KEY] === true ? this.cycleOverlayState() : null,
       },
     };
   }

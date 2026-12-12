@@ -1,0 +1,56 @@
+/* The plugin-overlay surface the boss health bar and Zuk set timer share (ZukSetTimerOverlay.css):
+   translucent pack background, hairline border, backdrop blur, 2px radius, no bevels or shadow.
+   Every string is 16px or 32px: the RuneScape faces carry unitsPerEm = 16, so other sizes land
+   glyph edges mid-pixel. */
+
+.olm-cycle {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--hud-bg);
+  border: var(--unscaled-px, 1px) solid var(--hud-border);
+  border-radius: calc(2 * var(--unscaled-px, 1px));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+  user-select: none;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.olm-cycle__column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* The countdown row sits on the step row, over the step it counts to. */
+  justify-content: flex-end;
+}
+
+.olm-cycle__count {
+  height: 32px;
+  font-family: "RuneScape Bold 12", sans-serif;
+  font-size: 32px;
+  line-height: 32px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-warning);
+}
+
+.olm-cycle__step {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px 0;
+  text-align: center;
+  font-family: "RuneScape Plain 12", sans-serif;
+  font-size: 16px;
+  line-height: 16px;
+  color: var(--color-text-muted);
+  border: var(--unscaled-px, 1px) solid transparent;
+  border-radius: calc(2 * var(--unscaled-px, 1px));
+}
+
+.olm-cycle__column.is-active .olm-cycle__step {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 18%, transparent);
+  border-color: var(--color-warning);
+}

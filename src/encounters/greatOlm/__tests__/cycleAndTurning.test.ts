@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isGreatOlmSnapshot } from '../../../core/encounters/snapshot';
 import type { EncounterPlayerAttackContext } from '../../../core/encounters/types';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID, OLM_SEQS } from '../../../npcs/olm/constants';
@@ -11,6 +12,7 @@ import {
   OLM_WEST_ALCOVE,
   type OlmSide,
 } from '../constants';
+import { OLM_CYCLE_OVERLAY_KEY } from '../controls';
 import { GreatOlmEncounter } from '../GreatOlmEncounter';
 import { createOlmTestEngine, createOlmTestObjTypeLoader, olmState, waitForOpeningRise } from './olmTestHelpers';
 
@@ -195,6 +197,51 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
     // After AUTO_1 (0) -> NULL (1), after NULL -> AUTO_2 (2), after AUTO_2 -> SPECIAL (3), after SPECIAL -> AUTO_1 (0).
     expect(steps).toEqual([OLM_CYCLE_STEP.NULL, OLM_CYCLE_STEP.AUTO_2, OLM_CYCLE_STEP.SPECIAL, OLM_CYCLE_STEP.AUTO_1]);
     expect(attackTicks).toEqual([7, 15]);
+  });
+
+  it.each([
+    ['from a plain P1 rise', {}],
+    ['through a Start Interlude', { olmStartInterlude: true }],
+    ['from a P2 start with its interlude', { olmStartInterlude: true, olmStartPhase: '2' }],
+  ])('counts the Attack Cycle Overlay down to the tick the cycle step advances, %s', (_name, mechanics) => {
+    const engine = createOlmTestEngine([35, 44], { ...mechanics, [OLM_CYCLE_OVERLAY_KEY]: true });
+    const countdown = () => {
+      const snapshot = engine.getEncounterSnapshot();
+      return isGreatOlmSnapshot(snapshot) ? (snapshot.visuals.cycleOverlay?.ticksToNextAction ?? null) : null;
+    };
+    const advances: number[] = [];
+    const predicted: number[] = [];
+    let previousStep = olmState(engine).cycleStep;
+    for (let tick = 1; tick <= 40; tick++) {
+      const before = countdown();
+      if (before !== null && before === 1) predicted.push(tick);
+      engine.advanceTick([35, 44]);
+      const snap = olmState(engine);
+      if (snap.cycleStep !== previousStep) advances.push(tick);
+      previousStep = snap.cycleStep;
+      if (before !== null && before > 1) expect(countdown()).toBe(before - 1);
+    }
+    expect(advances.length).toBeGreaterThanOrEqual(5);
+    expect(predicted).toEqual(advances);
+  });
+
+  it('keeps a standard step on the Attack Cycle Overlay through a turn, until the head attacks 4 ticks later', () => {
+    // Mage Far is outside the MIDDLE view, so the first P1 action (tick 7) turns the head instead of attacking.
+    const engine = createOlmTestEngine([37, 50], { [OLM_CYCLE_OVERLAY_KEY]: true });
+    const overlay = () => {
+      const snapshot = engine.getEncounterSnapshot();
+      return isGreatOlmSnapshot(snapshot) ? snapshot.visuals.cycleOverlay : null;
+    };
+    const attackSeqs: number[] = [OLM_SEQS.headNormal.attackLeft, OLM_SEQS.headNormal.attackMiddle];
+    for (let tick = 1; tick <= 7; tick++) engine.advanceTick([37, 50]);
+    expect(olmState(engine).head.seqId).toBe(OLM_SEQS.headNormal.turnMiddleToLeft);
+    expect(overlay()).toEqual({ step: OLM_CYCLE_STEP.AUTO_1, ticksToNextAction: 4 });
+    for (let tick = 8; tick <= 10; tick++) engine.advanceTick([37, 50]);
+    expect(overlay()).toEqual({ step: OLM_CYCLE_STEP.AUTO_1, ticksToNextAction: 1 });
+    engine.advanceTick([37, 50]);
+    expect(attackSeqs).toContain(olmState(engine).head.seqId);
+    expect(olmState(engine).head.seqStartTick).toBe(11);
+    expect(overlay()).toEqual({ step: OLM_CYCLE_STEP.AUTO_2, ticksToNextAction: 4 });
   });
 
   it('turns sequentially one step at a time (LEFT <-> MIDDLE <-> RIGHT) without skipping MIDDLE', () => {

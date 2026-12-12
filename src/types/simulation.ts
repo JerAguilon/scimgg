@@ -69,6 +69,8 @@ export interface MechanicsConfig {
   olmShowFov?: boolean;
   /** Great Olm: paint the head and claws yellow while they can be hit (on when unset). */
   olmHighlightAttackable?: boolean;
+  /** Great Olm: show the head's 4-tick cycle and the countdown to its next action. */
+  olmCycleOverlay?: boolean;
   /** Great Olm: claws never die; hits still land, splat and turn the head. */
   olmInfiniteClawHp?: boolean;
   /** Great Olm: a P1/P2/P3 start waits 9 ticks with empty walls before the rise (on when unset). */
@@ -134,6 +136,7 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'olmMageHandDead',
   'olmShowFov',
   'olmHighlightAttackable',
+  'olmCycleOverlay',
   'olmInfiniteClawHp',
   'olmStartInterlude',
 ] as const;

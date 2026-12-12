@@ -88,4 +88,19 @@ export interface GreatOlmVisuals {
   readonly showFovOverlay: boolean;
   /** Outline each shown part's true tiles, yellow while it can be hit and red while not (`olmPartHighlightColor`). */
   readonly highlightAttackableParts: boolean;
+  /**
+   * The Attack Cycle Overlay (`OlmCycleOverlay`): null while the option is off, while the head falls
+   * between phases, and once the fight is over.
+   */
+  readonly cycleOverlay: OlmCycleOverlayState | null;
+}
+
+export interface OlmCycleOverlayState {
+  /**
+   * The cycle step the head's next action performs: the state's `cycleStep`, except that a standard
+   * attack a turn carried into the next step (`shiftedAuto`) is still shown on its standard step.
+   */
+  readonly step: OlmCycleStep;
+  /** Ticks until that action, 1 meaning the next tick; it counts through a Start Interlude and a rise. */
+  readonly ticksToNextAction: number;
 }
