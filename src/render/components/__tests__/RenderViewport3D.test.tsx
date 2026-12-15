@@ -1294,6 +1294,30 @@ describe('RenderViewport3D mouse input', () => {
     expect(onReplayCursorClick).toHaveBeenCalledWith(400, 300, 'red', 2345);
   });
 
+  it('marks a click its fresh pick found nothing under as a walk, whatever the last hover said', () => {
+    const onReplayCursorClick = vi.fn();
+    const onTileClick = vi.fn();
+    render(
+      <RenderViewport3D
+        simulationState={makeSimulationState()}
+        onTileClick={onTileClick}
+        showCoordinates={false}
+        renderer={makeRenderer()}
+        sceneBuilder={makeSceneBuilder()}
+        leftClickType="red"
+        onVoidClick={() => false}
+        onReplayCursorClick={onReplayCursorClick}
+      />,
+    );
+    const canvas = screen.getByLabelText('3D Game Grid');
+    stubCanvasRect(canvas);
+
+    fireEvent(canvas, mouseDownEvent({ button: 0, buttons: 1, clientX: 400, clientY: 300 }, 2345));
+
+    expect(onTileClick).toHaveBeenCalledTimes(1);
+    expect(onReplayCursorClick).toHaveBeenCalledWith(400, 300, 'yellow', 2345);
+  });
+
   it('records tile replay cursor clicks before the tile callback', () => {
     const callOrder: string[] = [];
     const onReplayCursorClick = vi.fn(() => callOrder.push('cursor'));
@@ -4263,7 +4287,19 @@ describe('RenderViewport3D teleports and cutscenes', () => {
           fontSize: 11,
         },
       ],
-      healthBars: [{ screenX: 400, screenY: 298, ratio: 0.6, width: 40, height: 5, key: 'hp', progress: 0.2 }],
+      healthBars: [
+        {
+          screenX: 400,
+          screenY: 298,
+          ratio: 0.6,
+          width: 40,
+          height: 5,
+          frontUrl: '/assets/ui/healthbar/default_front_40px.png',
+          backUrl: '/assets/ui/healthbar/default_back_40px.png',
+          key: 'hp',
+          progress: 0.2,
+        },
+      ],
       timerBars: [{ screenX: 400, screenY: 292, ratio: 0.5, width: 40, height: 5, key: 'timer' }],
     });
     const view = liveView({ ...makeSceneBuilder(), build, getCutsceneFrame }, at(30, [31, 44]));

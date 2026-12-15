@@ -26,11 +26,14 @@ import {
   OLM_CRYSTAL_BURST_EVENT,
   type OlmClawSpecial,
 } from '../constants';
+import { olmFacedFloorIndexRange, pickStratifiedFloorTiles } from '../floorTargeting';
 import { GreatOlmEncounter } from '../GreatOlmEncounter';
+import { OLM_CRYSTAL_BOMB_CASTS, OLM_TARGETED_CRYSTALS_CASTS } from './fixtures/olmCrystalPhaseCapture';
 import {
   type CapturedBolt,
   CLAW_SPECIAL_SEQ_TICKS,
   CRYSTAL_BURST_SHATTER_GRAPHIC,
+  FACED_FLOOR_INDEX_RANGES,
   FALLING_CRYSTAL_HIT,
   FALLING_CRYSTAL_PROJECTILE,
   FALLING_CRYSTAL_SHATTER_HEIGHT,
@@ -58,11 +61,18 @@ import {
   chatLinesOf,
   createOlmTestEngine,
   createOlmTestObjTypeLoader,
+  floorIndexOf,
+  floorIndexStrata,
   graphicsOf,
+  headAttackedThisTick,
+  isInFloorIndexStrata,
   olmState,
   projectilesOf,
+  restoreArenaGlobalsAfterEach,
   tileOf,
 } from './olmTestHelpers';
+
+restoreArenaGlobalsAfterEach();
 
 /** Inside the head's MIDDLE line of sight on the East wall, so every SPECIAL step fires. */
 const STAND: Coordinate = [37, 41];
@@ -137,10 +147,6 @@ const HEAD_ACTION_SEQS: ReadonlySet<number> = new Set(
   Object.entries(OLM_SEQS.headNormal)
     .filter(([name]) => name.startsWith('attack') || name.startsWith('turn'))
     .map(([, seqId]) => seqId),
-);
-/** Attack seqs of both heads, the empowered one (`P3`, Head Phase) included. */
-const HEAD_ATTACK_SEQS: ReadonlySet<number> = new Set(
-  [OLM_SEQS.headNormal, OLM_SEQS.headEmpowered].flatMap((set) => [set.attackMiddle, set.attackLeft, set.attackRight]),
 );
 
 describe('Great Olm specials against the recordings', () => {
@@ -625,6 +631,51 @@ describe('Great Olm specials against the recordings', () => {
     it.todo('lands crystals at + 3 in the stretches where the recordings do (3,288 of 5,438 crystals)');
   });
 
+  describe('Floor tile picker', () => {
+    it('aims at the floor the mouth row faces, on either wall', () => {
+      for (const x of [38, 27]) {
+        for (const row of [42, 44, 46] as const) {
+          expect(olmFacedFloorIndexRange([x, row])).toEqual(FACED_FLOOR_INDEX_RANGES[row]);
+        }
+      }
+    });
+
+    it.each([
+      ...Object.values(FACED_FLOOR_INDEX_RANGES).flatMap(([lo, hi]) =>
+        Array.from({ length: 12 }, (_, i) => [lo, hi, i + 1] as const),
+      ),
+      [0, 170, 3] as const,
+    ])('picks one tile from each stratum of [%i, %i] for %i targets, in index order', (lo, hi, count) => {
+      const strata = floorIndexStrata(lo, hi, count);
+      // No stratum is empty, and together they never leave the range.
+      expect(strata.every(([first, last]) => first <= last && first >= lo && last <= hi)).toBe(true);
+      for (const [roll, end] of [
+        [0, 0],
+        [0.999999, 1],
+      ] as const) {
+        const tiles = pickStratifiedFloorTiles(lo, hi, count, () => roll);
+        expect(tiles.map(floorIndexOf)).toEqual(strata.map((stratum) => stratum[end]));
+        expect(tiles.every(([x, y]) => isOlmMainFloorTile(x, y))).toBe(true);
+      }
+    });
+
+    it('draws the falling crystal triples exactly as one uniform pick from each band of 57 did', () => {
+      let state = 7;
+      const rolls = Array.from({ length: 300 }, () => {
+        state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+        return state / 2 ** 32;
+      });
+      let next = 0;
+      const random = () => rolls[next++];
+      for (let triple = 0; triple < 100; triple++) {
+        const legacy = TRIPLE_CRYSTAL_BANDS.bands.map(
+          ([first], band) => first + Math.floor(rolls[3 * triple + band] * 57),
+        );
+        expect(pickStratifiedFloorTiles(0, 170, 3, random).map(floorIndexOf)).toEqual(legacy);
+      }
+    });
+  });
+
   describe('Life Siphon (Head Phase)', () => {
     /** Mage Far on the East wall: the head turns LEFT, the recorded cast's mouth. */
     const MAGE_FAR: Coordinate = [37, 50];
@@ -646,6 +697,27 @@ describe('Great Olm specials against the recordings', () => {
       const pools = graphicsOf(castEvents, OLM_SPOTANIMS.lifeSiphonPool);
       return { engine, castTick, projectiles, pools };
     }
+
+    it('aims its 2 pools at the floor the head faces, one in each half, in index order', () => {
+      const mouthRows = new Set<number>();
+      for (const stand of [[30, 37], MAGE_FAR, [35, 44]] as Coordinate[]) {
+        for (let seed = 1; seed <= 6; seed++) {
+          const engine = makeEngine(seed, { olmStartPhase: 'head' });
+          for (let t = 0; t < 160; t++) {
+            engine.advanceTick([...stand]);
+            const projectiles = projectilesOf(engine.getLastTickEvents(), OLM_SPOTANIMS.healSpit);
+            if (projectiles.length === 0) continue;
+            const mouthRow = sourceTileOf(projectiles[0])[1] as keyof typeof FACED_FLOOR_INDEX_RANGES;
+            mouthRows.add(mouthRow);
+            const [lo, hi] = FACED_FLOOR_INDEX_RANGES[mouthRow];
+            expect(projectiles).toHaveLength(2);
+            const pools = projectiles.map((p) => tileOf(p.target));
+            expect(isInFloorIndexStrata(pools, lo, hi)).toBe(true);
+          }
+        }
+      }
+      expect([...mouthRows].sort()).toEqual([42, 44, 46]);
+    });
 
     it('launches each pool on the recorded flight from the mouth tile, the pool graphic timed to its landing', () => {
       const flights = new Map<number, number>();
@@ -755,8 +827,7 @@ describe('Great Olm specials against the recordings', () => {
       claw.vitals.hp = 40;
       const attacks: number[] = [];
       const record = () => {
-        const head = olmState(engine).head;
-        if (head.seqStartTick === tick(engine) && HEAD_ATTACK_SEQS.has(head.seqId)) attacks.push(tick(engine));
+        if (headAttackedThisTick(engine)) attacks.push(tick(engine));
       };
       let fallTick = -1;
       let dead = false;
@@ -837,5 +908,101 @@ describe('Great Olm specials against the recordings', () => {
       expect(opening.onActionBeat).toBe(true);
       expect(opening.byOffset[opening.delay]).toMatchObject({ message: true, crystals: 1, headPhase: true });
     });
+  });
+});
+
+/**
+ * The Crystal phase's timing and geometry in the RSProx captures (`fixtures/olmCrystalPhaseCapture.ts`),
+ * and the simulator's casts against the later delayed-action timing it keeps.
+ */
+describe('Great Olm Crystal phase against the RSProx captures', () => {
+  const lateDropOffsets = Array.from({ length: 11 }, (_, i) => 2 + 2 * i);
+
+  it('lobs each Crystal Bomb 46 + 10 cycles per tile from the mouth; a cast detonates together, at cast + 11 in the later timing', () => {
+    for (const cast of OLM_CRYSTAL_BOMB_CASTS) {
+      const tiles = new Set(cast.bombs.map(({ target }) => String(target)));
+      expect(tiles.size).toBe(cast.bombs.length);
+      // Stratified over the floor the head faces, sent in index order, as Acid Spray's spits are.
+      const [lo, hi] = FACED_FLOOR_INDEX_RANGES[cast.bombs[0].mouth[1] as keyof typeof FACED_FLOOR_INDEX_RANGES];
+      expect(
+        isInFloorIndexStrata(
+          cast.bombs.map(({ target }) => target),
+          lo,
+          hi,
+        ),
+        `${cast.capture}@${cast.tick}`,
+      ).toBe(true);
+      for (const bomb of cast.bombs) {
+        expect(bomb.endDelayCycles).toBe(46 + 10 * chebyshev(bomb.mouth, bomb.target));
+        if (cast.idle === null) continue;
+        const later = cast.idle === 3;
+        expect(bomb.detonateOffset).toBe(later ? 11 : 10);
+        expect(bomb.landOffset).toBe(Math.ceil(bomb.endDelayCycles / 30) - (later ? 0 : 1));
+      }
+    }
+    // One more bomb with the P3/Head Phase seqs: solo 1 and 2, the group raid 4 and 5.
+    const counts = (capture: string, empowered: boolean) =>
+      new Set(
+        OLM_CRYSTAL_BOMB_CASTS.filter((c) => c.capture === capture && c.empowered === empowered).map(
+          (c) => c.bombs.length,
+        ),
+      );
+    for (const capture of ['sub-3282', 'sub-3285']) expect(counts(capture, false)).toEqual(new Set([1]));
+    expect(counts('sub-843', true)).toEqual(new Set([2]));
+    expect(counts('sub-820', false)).toEqual(new Set([4]));
+    expect(counts('sub-820', true)).toEqual(new Set([5]));
+
+    // The simulator, in its later timing: shown from ceil(flight / 30), detonating at cast + 11.
+    const engine = makeEngine(3, { olmElement: 'crystal' });
+    let cast = -1;
+    let lobs: NpcProjectileCue[] = [];
+    while (cast < 0) {
+      engine.advanceTick([...STAND]);
+      lobs = projectilesOf(engine.getLastTickEvents(), OLM_SPOTANIMS.crystalBombProjectile).filter(
+        (p) => p.startDelayCycles > 0,
+      );
+      if (lobs.length > 0) cast = tick(engine);
+      if (tick(engine) > 200) throw new Error('No Crystal Bomb within 200 ticks');
+    }
+    expect(lobs).toHaveLength(1);
+    const [lob] = lobs;
+    let landOffset: number | null = null;
+    let detonateOffset: number | null = null;
+    while (tick(engine) < cast + 12) {
+      engine.advanceTick([...STAND]);
+      if (landOffset === null && (olmState(engine).crystalBombs ?? []).length > 0) landOffset = tick(engine) - cast;
+      if (graphicsOf(engine.getLastTickEvents(), OLM_SPOTANIMS.crystalBombExplode).length > 0) {
+        detonateOffset = tick(engine) - cast;
+      }
+    }
+    expect(landOffset).toBe(Math.ceil(lob.endDelayCycles / 30));
+    expect(detonateOffset).toBe(11);
+  });
+
+  it('drops 11 targeted crystals a cast, 2 ticks apart, from cast + 2 in the later timing (+ 1 in the other)', () => {
+    const mouths = new Set(['38,42', '38,44', '38,46', '27,42', '27,44', '27,46']);
+    for (const cast of OLM_TARGETED_CRYSTALS_CASTS) {
+      expect(mouths.has(String(cast.mouth))).toBe(true);
+      expect(cast.dropOffsets).toHaveLength(11);
+      if (cast.idle === null) continue;
+      expect(cast.dropOffsets).toEqual(lateDropOffsets.map((o) => o - (cast.idle === 3 ? 0 : 1)));
+    }
+
+    const engine = makeEngine(17, { olmElement: 'crystal' });
+    let cast = -1;
+    while (cast < 0) {
+      engine.advanceTick([...STAND]);
+      if (chatLinesOf(engine.getLastTickEvents()).some((l) => l.text === 'The Great Olm sounds a cry...')) {
+        cast = tick(engine);
+      }
+      if (tick(engine) > 200) throw new Error('No Targeted Falling Crystals within 200 ticks');
+    }
+    const dropOffsets: number[] = [];
+    while (tick(engine) < cast + 24) {
+      engine.advanceTick([...STAND]);
+      const drops = projectilesOf(engine.getLastTickEvents(), OLM_SPOTANIMS.targetedCrystal);
+      dropOffsets.push(...drops.map(() => tick(engine) - cast));
+    }
+    expect(dropOffsets).toEqual(lateDropOffsets);
   });
 });

@@ -36,6 +36,7 @@ const CATEGORY_HIT_DELAY: Record<string, HitDelayModel> = {
   powered_book: 'magic',
   extending_chain_mace: 'melee',
   staff: 'melee',
+  bladed_staff: 'melee',
   '2h_sword': 'melee',
   axe: 'melee',
   banner: 'melee',

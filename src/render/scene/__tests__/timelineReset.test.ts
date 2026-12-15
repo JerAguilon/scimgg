@@ -555,6 +555,18 @@ describe('SceneCompositor bounded tile geometry', () => {
     expect(mesh.zIndex).toBe(7);
   });
 
+  it('runs straight between the corners of a larger area, over whatever lies between', () => {
+    const heights = scene['terrainHeights'] as Int32Array[];
+    // A pit along x 1, and the east side one tile higher than the west.
+    heights[1].fill(512);
+    heights[2].fill(-256);
+    const { positions } = scene['createOutlineMesh3D'](0, 0, 1, 1, 123, 0.04);
+
+    for (let vertex = 0; vertex < positions.length; vertex += 3) {
+      expect(positions[vertex + 2]).toBeCloseTo(1.01 + Math.round(positions[vertex]) / 2);
+    }
+  });
+
   it('clips vertical original edges without inventing horizontal borders', () => {
     const mesh = scene['createOutlineMesh3D'](0, -1e9, 1, 1e9, 123, 0.04);
 
@@ -1543,6 +1555,47 @@ describe('SceneCompositor replay delayed cues', () => {
       expect([plays(10239), plays(10249), plays(10217)]).toEqual([1, 0, 0]);
       expect(at(DEATH_CYCLE + 88)?.seqId).toBe(12134);
       expect(at(DEATH_CYCLE + 90)).toBeUndefined();
+    });
+
+    // A boss that is not the encounter's authored primary NPC (General Graardor, Zulrah, Zuk), dead
+    // while the fight goes on: no outcome times its clip, so its own death tick has to.
+    const bossFrames = () => [
+      flareState(10, { role: 'boss' }),
+      flareState(DEATH_TICK, { role: 'boss', alive: false, despawnTick: DEATH_TICK }),
+    ];
+
+    it('puts an ordinary boss dead while the outcome is active on its death age after a replay seek', () => {
+      const { flareType, at, plays } = flareReplayScene(animations, bossFrames());
+      flareType.bossDeathAnimationEnabled = true;
+      for (let cycle = 320; cycle < DEATH_CYCLE; cycle++) at(cycle);
+
+      // Forward past the clip's sound frame and back into it: each lands on the corpse's age, silently.
+      expect(at(DEATH_CYCLE + 65)).toMatchObject({ seqId: 12134, currentFrameIndex: 2 });
+      expect(at(DEATH_CYCLE + 45)).toMatchObject({ seqId: 12134, currentFrameIndex: 1 });
+      expect(plays(10239)).toBe(0);
+    });
+
+    it('reconciles an ordinary boss corpse by its own death tick on a jump with no replay history', () => {
+      const frames = bossFrames();
+      const { manager, flareType } = flareReplayScene(animations, frames);
+      flareType.bossDeathAnimationEnabled = true;
+      const live = (tick: number, frame: ReplayDisplayFrame) =>
+        draw(tick * 600, {
+          events: [],
+          simulationState: { ...frame.state, currentTick: tick },
+          replayHistory: undefined,
+          timeline: { timelineKey: 'live', paused: false },
+        });
+      live(10, frames[0]);
+      const reconstruct = vi.spyOn(manager, 'reconstructDyingInstance');
+
+      // Two ticks on in one frame: a jump, so the corpse is put back at its age rather than started.
+      live(DEATH_TICK + 2, frames[1]);
+
+      const ages = reconstruct.mock.calls.filter(([npc]) => npc.id === 'flare').map(([, elapsedMs]) => elapsedMs);
+      expect(ages.length).toBeGreaterThan(0);
+      expect(ages.every((elapsedMs) => elapsedMs >= 2 * 600)).toBe(true);
+      expect(manager['dyingInstances'].get('flare')?.deathTimerMs).toBeGreaterThanOrEqual(2 * 600);
     });
   });
 

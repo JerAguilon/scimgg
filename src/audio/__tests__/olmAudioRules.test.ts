@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EncounterVisualEvent } from '../../core/events/encounterVisual';
+import type { GameEvent } from '../../core/events/types';
 import {
+  OLM_ACID_SPLASH_EVENT,
   OLM_AUTO_HEAL_END_EVENT,
   OLM_CLAW_SPECIAL,
   OLM_CLAW_SPECIAL_EVENT,
   OLM_CRYSTAL_BURST_EVENT,
   OLM_EXIT_CRYSTAL_EVENT,
-  OLM_FLAME_WALL_EXPIRED_EVENT,
+  OLM_FIRE_DOUSED_EVENT,
   OLM_LIFE_SIPHON_HIT_EVENT,
   OLM_PHASE_ANIM_EVENT,
   OLM_PORTAL_WARP_EVENT,
+  OLM_TARGETED_CRYSTALS_CAST_EVENT,
   OLM_TRANSITION_WAVE_EVENT,
 } from '../../encounters/greatOlm/constants';
 import { OLM_SPOTANIMS } from '../../npcs/olm/constants';
@@ -110,7 +113,7 @@ describe('olmAudioRules', () => {
     player.onEvents([siphonEvent], [35, 44]);
     expect(playSpy.mock.calls.map(([id, opts]) => [id, opts?.channel, opts?.delayMs])).toEqual([[1784, 'area', 240]]);
 
-    // Acid Spray emits 3 acidSpit projectiles on one tick -> single deduplicated 1784 sound (10 cycles, 200ms).
+    // Acid Spray emits its acidSpit projectiles on one tick -> single deduplicated 1784 sound (12 cycles, 240ms).
     playSpy.mockClear();
     const acidEvent: EncounterVisualEvent = {
       type: 'encounter_visual',
@@ -124,10 +127,11 @@ describe('olmAudioRules', () => {
         [32, 42],
       ].map((pos) => ({
         spotAnimId: OLM_SPOTANIMS.acidSpit,
-        sourcePosition: [40.5, 44.5],
+        // From the east wall's middle mouth tile (38, 44), with the spray's `46 + 10 * d` flight.
+        sourcePosition: [38.5, 44.5],
         target: { kind: 'tile', position: pos as [number, number] },
         startDelayCycles: 32,
-        endDelayCycles: 81,
+        endDelayCycles: 46 + 10 * Math.max(Math.abs(pos[0] - 38), Math.abs(pos[1] - 44)),
         slope: 5,
         startOffset: 0,
         startHeight: 340,
@@ -135,9 +139,10 @@ describe('olmAudioRules', () => {
       })),
     };
     player.onEvents([acidEvent], [35, 44]);
-    expect(playSpy.mock.calls.map(([id, opts]) => [id, opts?.channel, opts?.delayMs])).toEqual([[1784, 'area', 200]]);
+    expect(playSpy.mock.calls.map(([id, opts]) => [id, opts?.channel, opts?.delayMs])).toEqual([[1784, 'area', 240]]);
 
-    // Flame Wall emits two lead fireWallTravel1 projectiles -> single deduplicated 3750 launch sound
+    // Flame Wall emits two lead fireWallTravel1 projectiles from the East middle mouth -> one 3750, 12
+    // cycles late at range 13
     playSpy.mockClear();
     const flameEvent: EncounterVisualEvent = {
       type: 'encounter_visual',
@@ -147,7 +152,7 @@ describe('olmAudioRules', () => {
       graphics: [],
       projectiles: [43, 45].map((y) => ({
         spotAnimId: OLM_SPOTANIMS.fireWallTravel1,
-        sourcePosition: [40.5, 44.5],
+        sourcePosition: [38.5, 44.5],
         target: { kind: 'tile', position: [28, y] },
         startDelayCycles: 32,
         endDelayCycles: 60,
@@ -158,9 +163,16 @@ describe('olmAudioRules', () => {
       })),
     };
     player.onEvents([flameEvent], [35, 44]);
+    expect(playSpy.mock.calls.map(([id, opts]) => [id, opts?.channel, opts?.delayMs])).toEqual([[3750, 'area', 240]]);
+    // Range 13, by Manhattan distance with one tile forgiven: heard on [28, 47], not on [28, 48].
+    playSpy.mockClear();
+    player.onEvents([{ ...flameEvent, eventId: 55 }], [28, 47]);
     expect(playSpy.mock.calls.map(([id]) => id)).toEqual([3750]);
+    playSpy.mockClear();
+    player.onEvents([{ ...flameEvent, eventId: 56 }], [28, 48]);
+    expect(playSpy).not.toHaveBeenCalled();
 
-    // Deep Burn launch -> 585
+    // Deep Burn launch at the player, from the East middle mouth 3 tiles away -> 585 at once, on the area channel
     playSpy.mockClear();
     player.onEvents(
       [
@@ -173,10 +185,10 @@ describe('olmAudioRules', () => {
           projectiles: [
             {
               spotAnimId: OLM_SPOTANIMS.burnProjectile,
-              sourcePosition: [40.5, 44.5],
-              target: { kind: 'tile', position: [35, 44] },
+              sourcePosition: [38.5, 44.5],
+              target: { kind: 'actor', actorId: 'player', size: 1, position: [35, 44] },
               startDelayCycles: 32,
-              endDelayCycles: 66,
+              endDelayCycles: 76,
               slope: 0,
               startOffset: 0,
               startHeight: 340,
@@ -187,7 +199,58 @@ describe('olmAudioRules', () => {
       ],
       [35, 44],
     );
-    expect(playSpy.mock.calls.map(([id]) => id)).toEqual([585]);
+    expect(playSpy.mock.calls.map(([id, opts]) => [id, opts?.channel, opts?.delayMs])).toEqual([
+      [585, 'area', undefined],
+    ]);
+  });
+
+  it("hears Acid Spray's launch within 15 tiles and Acid Drip's within 13, both 12 cycles late", () => {
+    const resolve = olmAudioRules.encounter_visual.resolve;
+    if (typeof resolve !== 'function') throw new Error('expected a resolver');
+    const spit = (target: EncounterVisualEvent['projectiles'][number]['target']): EncounterVisualEvent => ({
+      type: 'encounter_visual',
+      eventId: 1,
+      tick: 1,
+      animations: [],
+      graphics: [],
+      projectiles: [
+        {
+          spotAnimId: OLM_SPOTANIMS.acidSpit,
+          sourcePosition: [38.5, 44.5],
+          target,
+          startDelayCycles: 32,
+          endDelayCycles: 96,
+          slope: 5,
+          startOffset: 0,
+          startHeight: 340,
+          endHeight: 0,
+        },
+      ],
+    });
+    const sounds = (event: EncounterVisualEvent) => {
+      const result = resolve(event);
+      return result.kind === 'play' ? result.sound : null;
+    };
+    expect(sounds(spit({ kind: 'tile', position: [33, 44] }))).toEqual([
+      { id: 1784, delayCycles: 12, position: [38.5, 44.5], range: 15, channel: 'area' },
+    ]);
+    expect(sounds(spit({ kind: 'actor', actorId: 'player', size: 1, position: [33, 44] }))).toEqual([
+      { id: 1784, delayCycles: 12, position: [38.5, 44.5], range: 13, channel: 'area' },
+    ]);
+  });
+
+  it('plays the acid splash 3308 on each landed Acid Spray pool, heard within 3 tiles', () => {
+    const { player, playSpy } = createPlayer();
+    player.onEvents(
+      [
+        { eventId: 1, tick: 5, type: OLM_ACID_SPLASH_EVENT, position: [35, 44] },
+        { eventId: 2, tick: 5, type: OLM_ACID_SPLASH_EVENT, position: [37, 44] },
+      ],
+      [33, 44],
+    );
+    expect(playSpy.mock.calls.map(([id, opts]) => [id, opts?.channel, opts?.delayMs])).toEqual([
+      [3308, 'area', undefined],
+    ]);
   });
 
   it('plays Falling Crystal shatter, Deep Burn pulse, and Crystal Burst sounds', () => {
@@ -215,7 +278,7 @@ describe('olmAudioRules', () => {
           spotAnimId: OLM_SPOTANIMS.burnSpot,
           target: { kind: 'attached', actorId: 'player' },
           delayCycles: 0,
-          height: 32,
+          height: 110,
         },
       ],
     };
@@ -228,7 +291,7 @@ describe('olmAudioRules', () => {
     ]);
   });
 
-  it('plays Left Claw special, Auto-Heal end, phase rise/fall (no 1021), and Flame Wall expiry sounds', () => {
+  it('plays Left Claw special, Auto-Heal end, phase rise/fall (no 1021), and Fire douse sounds', () => {
     const { player, playSpy } = createPlayer();
 
     player.onEvents(
@@ -243,7 +306,7 @@ describe('olmAudioRules', () => {
         { eventId: 21, tick: 41, type: OLM_PHASE_ANIM_EVENT, kind: 'fall', position: [38, 44] },
         { eventId: 22, tick: 76, type: OLM_PHASE_ANIM_EVENT, kind: 'rise', position: [25, 44] },
         { eventId: 23, tick: 92, type: OLM_AUTO_HEAL_END_EVENT, position: [38, 38] },
-        { eventId: 24, tick: 95, type: OLM_FLAME_WALL_EXPIRED_EVENT, position: [25, 44] },
+        { eventId: 24, tick: 95, type: OLM_FIRE_DOUSED_EVENT, position: [33, 45] },
       ],
       [33, 44],
     );
@@ -253,7 +316,7 @@ describe('olmAudioRules', () => {
       [3405, 'area', undefined],
       [3405, 'area', 300],
       [1551, 'area', undefined],
-      [3750, 'area', undefined],
+      [1876, 'area', 1200],
     ]);
   });
 
@@ -299,5 +362,77 @@ describe('olmAudioRules', () => {
       [3821, 'area', 100],
       [3834, 'area', undefined],
     ]);
+  });
+
+  it('places the Crystal phase sounds: bomb launch, landing and detonation, targeted crystal cast and shatter', () => {
+    const resolve = (event: GameEvent) => {
+      const rule = olmAudioRules[event.type].resolve;
+      if (typeof rule !== 'function') throw new Error(`Expected a resolver for ${event.type}`);
+      return rule(event);
+    };
+    const lob = {
+      spotAnimId: OLM_SPOTANIMS.crystalBombProjectile,
+      sourcePosition: [38.5, 44.5] as [number, number],
+      target: { kind: 'tile' as const, position: [33, 41] as [number, number] },
+      startDelayCycles: 32,
+      endDelayCycles: 96,
+      slope: 5,
+      startOffset: 0,
+      startHeight: 340,
+      endHeight: 0,
+    };
+    const visual = (
+      projectiles: EncounterVisualEvent['projectiles'],
+      graphics: EncounterVisualEvent['graphics'],
+    ): EncounterVisualEvent => ({
+      type: 'encounter_visual',
+      eventId: 60,
+      tick: 60,
+      animations: [],
+      projectiles,
+      graphics,
+    });
+
+    // RSProx: the head's 1784 once a cast, and each bomb's 3120 on its tile, timed to its landing.
+    expect(resolve(visual([lob, { ...lob, target: { kind: 'tile', position: [30, 47] } }], []))).toMatchObject({
+      sound: [
+        { id: 1784, delayCycles: 12, position: [38.5, 44.5], range: 15, channel: 'area' },
+        { id: 3120, delayCycles: 96, position: [33, 41], range: 10, channel: 'area' },
+        { id: 3120, delayCycles: 96, position: [30, 47], range: 10, channel: 'area' },
+      ],
+    });
+    // The same spotanim falling undelayed from the ceiling is an ambient crystal, which has none.
+    expect(resolve(visual([{ ...lob, startDelayCycles: 0, startHeight: 1000, slope: 10 }], []))).toEqual({
+      kind: 'silent',
+    });
+    expect(
+      resolve(
+        visual(
+          [],
+          [
+            {
+              spotAnimId: OLM_SPOTANIMS.crystalBombExplode,
+              target: { kind: 'tile', position: [33, 41] },
+              delayCycles: 0,
+              height: 40,
+            },
+            {
+              spotAnimId: OLM_SPOTANIMS.targetedCrystalShatter,
+              target: { kind: 'tile', position: [35, 44] },
+              delayCycles: 0,
+              height: 10,
+            },
+          ],
+        ),
+      ),
+    ).toMatchObject({
+      sound: [
+        { id: 1021, position: [33, 41], range: 10, channel: 'area' },
+        { id: 3821, position: [35, 44], range: 3, channel: 'area' },
+      ],
+    });
+    expect(
+      resolve({ eventId: 61, tick: 61, type: OLM_TARGETED_CRYSTALS_CAST_EVENT, position: [38, 46] }),
+    ).toMatchObject({ sound: { id: 324, delayCycles: 12, position: [38, 46], range: 15, channel: 'area' } });
   });
 });

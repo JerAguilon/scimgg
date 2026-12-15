@@ -21,7 +21,7 @@ import type { UseSimulationWiringReturn } from '../hooks/useSimulationWiring';
 import type { FightStartCountdownPhase } from '../render/graphics/sceneObjectTypes';
 import { getEncounterRenderConfig } from '../render/scene/encounterRenderConfig';
 import type { LineMarker, TileEdgeRef } from '../types/lineMarkers';
-import { sceneNpcHighlights } from '../types/npcHighlight';
+import { type SceneNpcHighlight, sceneNpcHighlights } from '../types/npcHighlight';
 import type { PlayerConfig } from '../types/player';
 import type { SetupContextControls } from '../types/setupContext';
 import type { MechanicsConfig, PrayerType, SimulationState } from '../types/simulation';
@@ -99,12 +99,15 @@ interface GridProvidersSimulationProps {
   handleUseItem: UseSimulationWiringReturn['handleUseItem'];
   handleDropItem: (inventoryIndex: number) => void;
   handleTakeGroundItem: (groundItemId: string) => void;
+  handleLocInteraction: (key: string) => void;
   instantInventoryResetToken: number;
   inputPresentation: UseSimulationWiringReturn['inputPresentation'];
   inventoryTagState: InventoryTagState;
   loaders: CacheBootstrapLoaders;
   mapLocs: LocWithType[] | null;
   npcHighlightState: NpcHighlightState;
+  /** NPC outlines an encounter plugin's options call for (Leviathan Additions), drawn as the encounter's declared ones are. */
+  pluginNpcHighlights: readonly SceneNpcHighlight[];
   removeMarker: (x: number, y: number) => void;
   replay: UseSimulationWiringReturn['replay'];
   onReplayViewportStateGetterChange?: GridProps['onReplayViewportStateGetterChange'];
@@ -324,12 +327,14 @@ export function GridProviders({
     handleUseItem,
     handleDropItem,
     handleTakeGroundItem,
+    handleLocInteraction,
     instantInventoryResetToken,
     inputPresentation,
     inventoryTagState,
     loaders,
     mapLocs,
     npcHighlightState,
+    pluginNpcHighlights,
     removeMarker,
     tileMarkerWidth,
     lineMarkers,
@@ -454,12 +459,17 @@ export function GridProviders({
 
   const presentationModule = encounterPresentationModuleForKind(activeEncounterKind);
   const localNpcTypes = presentationModule?.localNpcTypes;
-  // The encounter's display options add highlights the scene draws beside the player's own, never stored with them.
+  // The encounter's display options and its plugin add highlights the scene draws beside the player's own, never stored
+  // with them.
   const declareNpcHighlights = presentationModule?.npcHighlights;
-  const drawnNpcHighlights = useMemo(
-    () => sceneNpcHighlights(npcHighlights, showHighlights, declareNpcHighlights?.(activeMechanicsConfig) ?? []),
-    [npcHighlights, showHighlights, declareNpcHighlights, activeMechanicsConfig],
-  );
+  const drawnNpcHighlights = useMemo(() => {
+    const declared = declareNpcHighlights?.(activeMechanicsConfig) ?? [];
+    return sceneNpcHighlights(
+      npcHighlights,
+      showHighlights,
+      pluginNpcHighlights.length === 0 ? declared : [...declared, ...pluginNpcHighlights],
+    );
+  }, [npcHighlights, showHighlights, declareNpcHighlights, activeMechanicsConfig, pluginNpcHighlights]);
   const npcTypeLoader = useMemo(() => {
     if (!cacheNpcTypeLoader || !localNpcTypes) return cacheNpcTypeLoader;
     return {
@@ -473,6 +483,7 @@ export function GridProviders({
   // for encounters only; the lobby is excluded inside the hook.
   useSeedBossHighlights({
     encounterKind: activeEncounterKind,
+    disabled: presentationModule?.noDefaultNpcHighlights,
     npcs: effectiveDisplayState.npcs,
     npcTypeLoader: npcTypeLoader ?? undefined,
     seedBossDefault,
@@ -611,6 +622,7 @@ export function GridProviders({
       onUseItem: handleUseItem,
       onDropItem: handleDropItem,
       onTakeGroundItem: handleTakeGroundItem,
+      onLocInteraction: handleLocInteraction,
       onMarkTile: (tile) => addMarker(tile[0], tile[1]),
       onMarkLine: (ref) => addLineEdge(ref),
       onUnmarkLine: (ref) => removeLineEdge(ref),
@@ -729,6 +741,7 @@ export function GridProviders({
       handleUseItem,
       handleDropItem,
       handleTakeGroundItem,
+      handleLocInteraction,
       instantInventoryResetToken,
       inventoryTagLastColor,
       inventoryTags,

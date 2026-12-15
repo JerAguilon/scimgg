@@ -9,13 +9,12 @@ import { createOlmLeftClawActor, OLM_CLENCHED_CLAW_ATTACK_MESSAGE } from '../../
 import {
   OLM_ANCIENT_CHEST_LOC_ID,
   OLM_CHEST_CRYSTAL_LOC_ID,
-  OLM_CRYSTAL_BURST_SHOVE_SEQ,
   OLM_EXIT_CRYSTAL_LOC_ID,
-  OLM_FIRE_WALL_ACTOR_PREFIX,
   OLM_HEAD_ACTIVE_LOC_ID,
   OLM_HEAD_ACTOR_ID,
   OLM_HEAD_EMPTY_LOC_ID,
   OLM_HEAD_HIDDEN_LOC_ID,
+  OLM_KNOCKBACK_SEQ,
   OLM_LEFT_CLAW_ACTIVE_LOC_ID,
   OLM_LEFT_CLAW_ACTOR_ID,
   OLM_LEFT_CLAW_EMPTY_LOC_ID,
@@ -43,46 +42,47 @@ import {
   OLM_PORTAL_WARP_EVENT,
   OLM_TRANSITION_WAVE_EVENT,
   OLM_WALL_LOC_PLACEMENTS,
+  type OlmElementState,
   type OlmSide,
 } from '../constants';
 import { buildGreatOlmControls } from '../controls';
 import { GreatOlmEncounter } from '../GreatOlmEncounter';
 import { OlmSceneObjectController } from '../OlmSceneObjectController';
+import { OLM_BURST_SHOVE_ATTACKS } from './fixtures/olmBurstShoveCapture';
 import {
+  advanceToTick,
   type ChatLine,
   chatLinesOf,
-  createOlmTestEngine,
+  createOlmHazardEngine,
   createOlmTestObjTypeLoader,
   graphicsOf,
+  headAttackedThisTick,
+  LANCE_GEAR,
   OLM_P1_ATTACKABLE_TICK,
   olmState,
+  positionOf,
   projectilesOf,
+  restoreArenaGlobalsAfterEach,
+  stepTick,
   tileOf,
   waitForOpeningRise,
 } from './olmTestHelpers';
 
-function makeEngine(mechanics: Partial<MechanicsConfig> = {}, startPos: Coordinate = [37, 41], seed = 4242) {
-  return createOlmTestEngine(
-    startPos,
-    {
-      infiniteHealth: true,
-      infiniteStamina: true,
-      olmAttacks: false,
-      olmSpecials: true,
-      olmSide: 'east',
-      olmStartPhase: '1',
-      olmStartInterlude: false,
-      ...mechanics,
-    },
-    seed,
-  );
-}
+restoreArenaGlobalsAfterEach();
+
+const makeEngine = createOlmHazardEngine;
 
 const HEAD_PHASE_STAND_MESSAGE = 'The Great Olm is giving its all. This is its final stand.';
 
-const hasGameMessage = (engine: ReturnType<typeof makeEngine>, needle: string): boolean =>
-  chatLinesOf(engine.getLastTickEvents()).some((m) => m.text.includes(needle));
-const LANCE_GEAR = { weapon: 22978, shield: 12954, amulet: 29804, body: 30779, legs: 30781, hands: 22981 };
+/** "The Great Olm rises with the power of acid." (in green), "...flame." (in red) or "...crystal." (in magenta), as RSProx sends them. */
+const riseLine = (element: OlmElementState | undefined) =>
+  element === undefined || element === 'empowered'
+    ? []
+    : [
+        { text: 'The Great Olm rises with the power of ' },
+        { text: element, color: { acid: '#00ff00', flame: '#ff0000', crystal: '#ff00ff' }[element] },
+        { text: '.' },
+      ];
 
 describe('Great Olm combat rules, specials, and phase progression', () => {
   it('lets the head be hit outside the head phase (healed back next tick) and scales wrong-style damage by 1/3 on claws', () => {
@@ -100,13 +100,13 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     // Head in P1: the hit lands (ranged in full, other styles 1/3) and is healed back on the next tick.
     expect(
       rules.resolveTargetHitDamage(
-        { target: headNpc, style: 'range', attackKind: 'range_arrow', damage: 60, accurate: true },
+        { target: headNpc, style: 'range', attackKind: 'range_arrow', damage: 60, accurate: true, launchTick: 0 },
         fakeCtx,
       ),
     ).toEqual({ kind: 'damage', damage: 60 });
     expect(
       rules.resolveTargetHitDamage(
-        { target: headNpc, style: 'magic', attackKind: 'magic_shadow', damage: 60, accurate: true },
+        { target: headNpc, style: 'magic', attackKind: 'magic_shadow', damage: 60, accurate: true, launchTick: 0 },
         fakeCtx,
       ),
     ).toEqual({ kind: 'damage', damage: 20 });
@@ -114,13 +114,13 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     // Left Claw: full melee, 1/3 magic/ranged.
     expect(
       rules.resolveTargetHitDamage(
-        { target: leftNpc, style: 'melee', attackKind: 'melee_stab', damage: 45, accurate: true },
+        { target: leftNpc, style: 'melee', attackKind: 'melee_stab', damage: 45, accurate: true, launchTick: 0 },
         fakeCtx,
       ),
     ).toEqual({ kind: 'damage', damage: 45 });
     expect(
       rules.resolveTargetHitDamage(
-        { target: leftNpc, style: 'magic', attackKind: 'magic_shadow', damage: 45, accurate: true },
+        { target: leftNpc, style: 'magic', attackKind: 'magic_shadow', damage: 45, accurate: true, launchTick: 0 },
         fakeCtx,
       ),
     ).toEqual({ kind: 'damage', damage: 15 });
@@ -128,14 +128,14 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     // Right Claw: full magic, 1/3 melee/ranged. Stat drains apply to the part hit (Wiki Great_Olm), so
     // a damaging hit on the active Right Claw does not block them.
     const rightMagic = rules.resolveTargetHitDamage(
-      { target: rightNpc, style: 'magic', attackKind: 'magic_shadow', damage: 45, accurate: true },
+      { target: rightNpc, style: 'magic', attackKind: 'magic_shadow', damage: 45, accurate: true, launchTick: 0 },
       fakeCtx,
     );
     expect(rightMagic).toEqual({ kind: 'damage', damage: 45 });
     expect(rightMagic.kind === 'damage' && rightMagic.blockStatDrains).toBeFalsy();
     expect(
       rules.resolveTargetHitDamage(
-        { target: rightNpc, style: 'melee', attackKind: 'melee_slash', damage: 45, accurate: true },
+        { target: rightNpc, style: 'melee', attackKind: 'melee_slash', damage: 45, accurate: true, launchTick: 0 },
         fakeCtx,
       ),
     ).toEqual({ kind: 'damage', damage: 15 });
@@ -296,6 +296,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-lightning' });
     engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-portal' });
     engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-life-siphon' });
+    engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-crystal-bomb' });
     engine.advanceTick([33, 44]);
     engine.advanceTick([33, 44]);
     const before = olmState(engine);
@@ -311,9 +312,17 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       const state = olmState(engine);
       expect(state.isComplete).toBe(true);
       expect(
-        [state.crystalBursts, state.lightningBolts, state.portals, state.fallingCrystals, state.lifeSiphons],
+        [
+          state.crystalBursts,
+          state.crystalBombs,
+          state.lightningBolts,
+          state.portals,
+          state.fallingCrystals,
+          state.lifeSiphons,
+        ],
         `tick ${engine.getState().currentTick}`,
-      ).toEqual([[], [], [], [], []]);
+      ).toEqual([[], [], [], [], [], []]);
+      expect(graphicsOf(engine.getLastTickEvents(), OLM_SPOTANIMS.crystalBombExplode)).toEqual([]);
     }
     expect(engine.getEncounterOutcome().phase).toBe('victory');
   });
@@ -418,8 +427,12 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       const h = lightningHits(e)[0];
       if (h) {
         sampled.push(h.baseDamage);
-        // No protection prayer to drop: no injury line (policy; no such hit recorded).
-        expect(chatLinesOf(e.getLastTickEvents())).toEqual([{ text: "You've been electrocuted to the spot!" }]);
+        // No protection prayer to drop: no injury line (policy; no such hit recorded). A P1 run opens
+        // with the element's rise line on this first tick.
+        expect(chatLinesOf(e.getLastTickEvents())).toEqual([
+          ...(phase === '1' ? riseLine(olmState(e).element) : []),
+          { text: "You've been electrocuted to the spot!" },
+        ]);
       }
     }
     expect(Math.min(...sampled)).toBe(minDmg);
@@ -627,6 +640,59 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(sawOver50).toBe(true);
   });
 
+  describe('portal damage, committed at the warp', () => {
+    /**
+     * A portal 10 tiles north of the player on `[32, 38]` (P1: 50; Phase 3: floor(5.4 * 10) = 54),
+     * the player set to `hp` with an anglerfish (heals 22), run through the warp at cast + 8.
+     */
+    function warpedAt(hp: number, phase: '1' | '3' = '1') {
+      const engine = makeEngine({ infiniteHealth: false, olmStartPhase: phase }, [32, 38], 97);
+      const encounter = Reflect.get(engine, 'encounter') as GreatOlmEncounter;
+      engine.setInventory([{ id: 13441 }]);
+      engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-portal' });
+      const portals = Reflect.get(encounter, 'portals') as { x: number; y: number; castTick: number }[];
+      portals[0] = { ...portals[0], x: 32, y: 48 };
+      const player = (Reflect.get(engine, 'worldState') as WorldState).getPlayer()!;
+      player.vitals.hp = hp;
+      player.stats.hitpoints.current = hp;
+      for (let t = 0; t < 8; t++) engine.advanceTick([32, 38]);
+      expect(engine.getState()).toMatchObject({ playerPosition: [32, 48], playerHP: hp });
+      return engine;
+    }
+    const portalHit = (engine: SimulationEngine) =>
+      engine.getState().damageHistory.filter((h) => h.source === 'OlmPortal');
+
+    it('deals no more than the HP at the warp, so eating on the next tick survives it', () => {
+      const engine = warpedAt(30);
+      engine.queueItemAction(0);
+      engine.advanceTick([32, 48]);
+      expect(engine.getState()).toMatchObject({ playerHP: 22, isAlive: true });
+      expect(portalHit(engine)).toMatchObject([{ baseDamage: 50, effectiveDamage: 30 }]);
+    });
+
+    it('kills a player who does not eat', () => {
+      const engine = warpedAt(30);
+      engine.advanceTick([32, 48]);
+      expect(engine.getState()).toMatchObject({ playerHP: 0, isAlive: false });
+      expect(portalHit(engine)).toMatchObject([{ baseDamage: 50, effectiveDamage: 30 }]);
+    });
+
+    it('deals its full damage to a player with more HP than it', () => {
+      const engine = warpedAt(80);
+      engine.advanceTick([32, 48]);
+      expect(engine.getState()).toMatchObject({ playerHP: 30, isAlive: true });
+      expect(portalHit(engine)).toMatchObject([{ baseDamage: 50, effectiveDamage: 50 }]);
+    });
+
+    it('caps the empowered damage the same way in Phase 3', () => {
+      const engine = warpedAt(30, '3');
+      engine.queueItemAction(0);
+      engine.advanceTick([32, 48]);
+      expect(engine.getState()).toMatchObject({ playerHP: 22, isAlive: true });
+      expect(portalHit(engine)).toMatchObject([{ baseDamage: 54, effectiveDamage: 30 }]);
+    });
+  });
+
   it('publishes the portal tile from cast + 2, with its first floor graphic, through the teleport', () => {
     const engine = makeEngine({}, [34, 44], 97);
     engine.advanceTick([34, 44]);
@@ -774,17 +840,6 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(siphonHits(stepOut)).toEqual([]);
   });
 
-  it('spawns Acid Drip pools as the player moves and damages + poisons when stepped on', () => {
-    const acidEngine = makeEngine({}, [32, 44], 31);
-    acidEngine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-acid-drip' });
-    acidEngine.advanceTick([33, 44]);
-    acidEngine.advanceTick([34, 44]);
-    expect(olmState(acidEngine).acidPools.length).toBeGreaterThanOrEqual(2);
-    acidEngine.advanceTick([32, 44]);
-    acidEngine.advanceTick([32, 44]);
-    expect(acidEngine.getState().damageHistory.some((h) => h.source === 'OlmAcidPool')).toBe(true);
-  });
-
   it('absorbs Left Claw hits as healing through real P3 Auto-Heal specials without overhealing past maxHp', () => {
     // Drive P3 into the 4th SPECIAL slot (Left Claw Auto-Heal, seq 7367 with Mage Hand dead).
     const p3HealEngine = makeEngine(
@@ -878,9 +933,12 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     const resolve = encounter.getEngineRules().resolveTargetHitDamage;
     if (!claw || !resolve) throw new Error('Missing Left Claw or damage hook');
     const hitAt = (tick: number) =>
-      resolve({ target: claw, style: 'melee', attackKind: 'melee_stab', damage: 40, accurate: true }, {
-        tick,
-      } as never).kind;
+      resolve(
+        { target: claw, style: 'melee', attackKind: 'melee_stab', damage: 40, accurate: true, launchTick: tick },
+        {
+          tick,
+        } as never,
+      ).kind;
     expect(hitAt(castTick)).toBe('damage');
     expect(hitAt(castTick + 1)).toBe('heal');
     expect(hitAt(castTick + 16)).toBe('heal');
@@ -952,7 +1010,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(olmState(engine).portals).toHaveLength(1);
   });
 
-  it('keeps Prayer Spheres with Specials off, which only removes claw specials, Life Siphon and falling crystals', () => {
+  it('keeps Prayer Spheres with Specials & Elements off, which removes claw specials, elemental attacks, Life Siphon and falling crystals', () => {
     const p1 = makeEngine({ olmAttacks: true, olmSpecials: false }, [33, 44], 77);
     const p1Projectiles = new Set<number>();
     for (let t = 1; t <= 600; t++) {
@@ -1304,6 +1362,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
         seenSpotAnims.has(OLM_SPOTANIMS.rangeSphere) ||
         seenSpotAnims.has(OLM_SPOTANIMS.meleeSphere),
     ).toBe(true);
+    expect(seenSpotAnims.has(OLM_SPOTANIMS.acidSpit)).toBe(true);
   });
 
   it('caps solo standard auto max hits by phase (27/28/29) and reduces protected hits by 75% (floor(raw / 4))', () => {
@@ -1364,13 +1423,11 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       for (let t = 1; t <= 1600; t++) {
         engine.advanceTick([33, 44]);
         const curStyle = olmState(engine).head.lastAutoStyle;
+        if (headAttackedThisTick(engine)) headAttacks++;
         for (const ev of engine.getLastTickEvents()) {
           if (!isEncounterVisualEvent(ev)) continue;
           for (const p of ev.projectiles) {
-            if (p.spotAnimId === OLM_SPOTANIMS.magicAuto || p.spotAnimId === OLM_SPOTANIMS.rangeAuto) {
-              headAttacks++;
-            } else if (sphereSpotAnims.has(p.spotAnimId)) {
-              headAttacks++;
+            if (sphereSpotAnims.has(p.spotAnimId)) {
               sphereCount++;
               if (lastSphereTick > 0) minSphereGap = Math.min(minSphereGap, t - lastSphereTick);
               lastSphereTick = t;
@@ -1503,7 +1560,14 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       const rules = (Reflect.get(engine, 'encounter') as GreatOlmEncounter).getEngineRules();
       expect(
         rules.resolveTargetHitDamage?.(
-          { target: head, style: 'melee', attackKind: 'melee_crush', damage: 60, accurate: true },
+          {
+            target: head,
+            style: 'melee',
+            attackKind: 'melee_crush',
+            damage: 60,
+            accurate: true,
+            launchTick: world.tick,
+          },
           { tick: world.tick } as never,
         ),
       ).toEqual({ kind: 'damage', damage: 0, blockStatDrains: true });
@@ -1519,7 +1583,14 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     const encounter = new GreatOlmEncounter(1);
     const head = encounter.createNpcs().find((n) => n.id === OLM_HEAD_ACTOR_ID)!;
     head.targetableFromTick = 46;
-    const hit = { target: head, style: 'melee', attackKind: 'melee_crush', damage: 60, accurate: true } as const;
+    const hit = {
+      target: head,
+      style: 'melee',
+      attackKind: 'melee_crush',
+      damage: 60,
+      accurate: true,
+      launchTick: 45,
+    } as const;
     expect(encounter.getEngineRules().resolveTargetHitDamage?.(hit, { tick: 45 } as never)).toEqual({
       kind: 'damage',
       damage: 0,
@@ -1625,57 +1696,6 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(cripple(OLM_LEFT_CLAW_ACTOR_ID, 'leftClaw')).toBe(fresh);
   });
 
-  it('resolves Flame Wall + Fire 7558 Douse via npcInteraction', () => {
-    // Flame Wall spawns Fire NPCs (7558) after 4-tick warning; Douse routes through npcInteraction (not Attack).
-    const flameEngine = makeEngine({}, [32, 44], 32);
-    flameEngine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
-    for (let i = 0; i < 4; i++) flameEngine.advanceTick([32, 44]);
-    const fireNpcs = flameEngine.getState().npcs.filter((n) => n.id.startsWith(OLM_FIRE_WALL_ACTOR_PREFIX));
-    expect(fireNpcs.length).toBeGreaterThan(0);
-
-    const adjacentFire = fireNpcs.find((n) => n.position[0] === 32 && Math.abs(n.position[1] - 44) === 1);
-    expect(adjacentFire).toBeDefined();
-    if (adjacentFire) {
-      expect(flameEngine.acceptsEncounterInput({ kind: 'npcInteraction', targetId: adjacentFire.id })).toBe(true);
-      expect(flameEngine.acceptsEncounterInput({ kind: 'npcInteraction', targetId: OLM_HEAD_ACTOR_ID })).toBe(false);
-
-      // Attacking a Fire NPC must neither damage nor extinguish it.
-      flameEngine.setAttackTarget(adjacentFire.id);
-      flameEngine.advanceTick([32, 44]);
-      expect(flameEngine.getState().npcs.some((n) => n.id === adjacentFire.id)).toBe(true);
-
-      // Dousing via npcInteraction extinguishes the adjacent tile, emits splash 85, and clears blocking.
-      flameEngine.applyAction({ type: 'npcInteraction', targetId: adjacentFire.id });
-      flameEngine.advanceTick([32, 44]);
-      expect(flameEngine.getState().npcs.some((n) => n.id === adjacentFire.id)).toBe(false);
-      expect(flameEngine.acceptsEncounterInput({ kind: 'npcInteraction', targetId: adjacentFire.id })).toBe(false);
-      expect(
-        flameEngine
-          .getLastTickEvents()
-          .some(
-            (ev) => isEncounterVisualEvent(ev) && ev.graphics.some((g) => g.spotAnimId === OLM_SPOTANIMS.douseSplash),
-          ),
-      ).toBe(true);
-      expect(hasGameMessage(flameEngine, 'You douse the flames!')).toBe(true);
-
-      // Player can immediately step through the extinguished fire wall tile on the next tick.
-      flameEngine.advanceTick([...adjacentFire.position]);
-      expect(flameEngine.getState().playerPosition).toEqual(adjacentFire.position);
-    }
-
-    // Crystal Bomb lands via distance-scaled projectile (1357) with a 7-tick fuse before exploding.
-    const bombEngine = makeEngine({}, [32, 44], 33);
-    bombEngine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-crystal-bomb' });
-    for (let i = 0; i < 5; i++) {
-      bombEngine.advanceTick([32, 44]);
-      if (olmState(bombEngine).crystalBombs.length > 0) break;
-    }
-    const bomb = olmState(bombEngine).crystalBombs[0];
-    expect(bomb).toBeDefined();
-    expect(bomb.ticksRemaining).toBe(7);
-    for (let i = 0; i < 7; i++) bombEngine.advanceTick([bomb.x, bomb.y]);
-    expect(bombEngine.getState().damageHistory.some((h) => h.source === 'OlmCrystalBomb')).toBe(true);
-  });
   it('revives a P3 claw after 34 ticks at full HP, unattackable for 6 more, then advances to Head Phase and Victory', () => {
     // 1) P3 cripple and 34-tick revive when second claw is left alive:
     const p3Engine = makeEngine({ olmStartPhase: '3', olmStartInterlude: false, olmAttacks: false }, [37, 41], 51);
@@ -2057,7 +2077,13 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     const state = olmState(engine);
     expect(state.isComplete).toBe(true);
     expect(state.phase).not.toBe('head');
-    expect([state.crystalBursts, state.lightningBolts, state.portals, state.fallingCrystals]).toEqual([[], [], [], []]);
+    expect([
+      state.crystalBursts,
+      state.crystalBombs,
+      state.lightningBolts,
+      state.portals,
+      state.fallingCrystals,
+    ]).toEqual([[], [], [], [], []]);
   });
 
   it('offers a chip per phase, named by phase because the head is full HP in all of them', () => {
@@ -2237,7 +2263,14 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       addedTick: 40,
       targetableFromTick: 46,
     });
-    const hit = { target: rising, style: 'melee', attackKind: 'melee_stab', damage: 45, accurate: true } as const;
+    const hit = {
+      target: rising,
+      style: 'melee',
+      attackKind: 'melee_stab',
+      damage: 45,
+      accurate: true,
+      launchTick: 45,
+    } as const;
     expect(rules.resolveTargetHitDamage?.(hit, { tick: 45 } as never)).toEqual({
       kind: 'damage',
       damage: 0,
@@ -2638,16 +2671,17 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     // The crystal leaves 1 HP: the siphon's hit takes 1, so the head heals 5.
     ['takes the last HP', 'crystal + 1'],
   ] as const)('heals the head and says "Your health is sapped!" only when a Life Siphon hit %s', (lands, playerHp) => {
-    const engine = makeEngine({ olmStartPhase: 'head', infiniteHealth: false, olmAttacks: true }, [33, 44], 1);
+    const engine = makeEngine({ olmStartPhase: 'head', infiniteHealth: false, olmAttacks: true }, [33, 44], 2);
     const world = Reflect.get(engine, 'worldState') as WorldState;
-    // Cast on tick 0, resolving on tick 8, the tick a falling crystal lands on the player's tile.
+    // Cast on tick 0, resolving on tick 8, the tick a falling crystal lands on the player's tile. (Seed 2:
+    // seed 1's run has a Deep Burn hit on tick 8 too, ahead of both.)
     engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-life-siphon' });
     advanceToTick(engine, 7, [33, 44]);
     const head = world.getNpc(OLM_HEAD_ACTOR_ID)!;
     head.vitals.hp = 400;
     if (playerHp === 'crystal + 1') {
       // The same run's crystal damage on tick 8, from an undisturbed probe.
-      const probe = makeEngine({ olmStartPhase: 'head', infiniteHealth: false, olmAttacks: true }, [33, 44], 1);
+      const probe = makeEngine({ olmStartPhase: 'head', infiniteHealth: false, olmAttacks: true }, [33, 44], 2);
       probe.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-life-siphon' });
       advanceToTick(probe, 7, [33, 44]);
       (Reflect.get(probe, 'worldState') as WorldState).getPlayer()!.vitals.hp = 99;
@@ -2829,54 +2863,6 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     }
     // Recordings: 11 fresh head attacks and 2 turns between the last claw's death and the fall (13/42).
     expect(gapAttacks).toBeGreaterThan(0);
-  });
-
-  it('pulses Deep Burn every 8 ticks without mutating prior stats snapshots', () => {
-    const flameSearch = makeEngine({ olmAttacks: true, olmSpecials: true, olmElement: 'flame' }, [35, 44], 84);
-    const burnPulseTicks: number[] = [];
-    let verifiedImmutableBurnStats = false;
-    for (let t = 1; t <= 300; t++) {
-      const prevState = flameSearch.getState();
-      const prevAttack = prevState.stats.attack.current;
-      flameSearch.advanceTick([35, 44]);
-      const nextState = flameSearch.getState();
-      if (nextState.damageHistory.at(-1)?.tick === t && nextState.damageHistory.at(-1)?.source === 'OlmDeepBurn') {
-        burnPulseTicks.push(t);
-        expect(prevState.stats.attack.current).toBe(prevAttack);
-        // Passive 100-tick stat regen may restore +1 on the same tick as a -2 Deep Burn drain.
-        const regen = t % 100 === 0 && prevAttack < 99 ? 1 : 0;
-        expect(nextState.stats.attack.current).toBe(Math.max(1, prevAttack - 2 + regen));
-        verifiedImmutableBurnStats = true;
-        if (burnPulseTicks.length >= 2) break;
-      }
-    }
-    expect(verifiedImmutableBurnStats).toBe(true);
-    expect(burnPulseTicks.length).toBeGreaterThanOrEqual(2);
-    expect(burnPulseTicks[1] - burnPulseTicks[0]).toBe(8);
-  });
-
-  it('drops Targeted Falling Crystals with 1352 + 246 -> 1353 in Crystal phase', () => {
-    const crystalSearch = makeEngine({ olmAttacks: true, olmSpecials: true, olmElement: 'crystal' }, [35, 44], 85);
-    let saw1352And246 = false;
-    let saw1353 = false;
-    for (let t = 1; t <= 300; t++) {
-      crystalSearch.advanceTick([35, 44]);
-      for (const ev of crystalSearch.getLastTickEvents()) {
-        if (!isEncounterVisualEvent(ev)) continue;
-        if (
-          ev.projectiles?.some((p) => p.spotAnimId === OLM_SPOTANIMS.targetedCrystal && p.endDelayCycles === 60) &&
-          ev.graphics.some((g) => g.spotAnimId === OLM_SPOTANIMS.targetedCrystalWarning)
-        ) {
-          saw1352And246 = true;
-        }
-        if (ev.graphics.some((g) => g.spotAnimId === OLM_SPOTANIMS.targetedCrystalShatter)) {
-          saw1353 = true;
-        }
-      }
-      if (saw1352And246 && saw1353) break;
-    }
-    expect(saw1352And246).toBe(true);
-    expect(saw1353).toBe(true);
   });
 
   it('falls on the next 2-tick heartbeat 3–4 ticks after the last claw falls, rises 34 later, opens parts at rise + 6 and acts at rise + 10, with heartbeat-aligned crystal waves', () => {
@@ -3232,190 +3218,6 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     ]);
   });
 
-  it('blocks N/S Flame Wall rows at T+2 while keeping E/W corridor open, spawns 7558 at T+4, and expires after 7t at T+11', () => {
-    // Escaping on T+1 (before T+2 LOC 26209 spawns) crosses y=43 cleanly.
-    const escapeEngine = makeEngine({ olmAttacks: false, olmSpecials: false }, [33, 44], 91);
-    escapeEngine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
-    escapeEngine.advanceTick([33, 42]);
-    expect(escapeEngine.getState().playerPosition[1]).toBeLessThan(43);
-
-    // Waiting inside corridorY=44 blocks N/S movement at T+2 (before 7558 spawns) while keeping E/W open.
-    const trappedEngine = makeEngine({ olmAttacks: false, olmSpecials: false }, [33, 44], 92);
-    trappedEngine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
-
-    trappedEngine.advanceTick([33, 44]);
-    expect(olmState(trappedEngine).flameWalls[0]).toMatchObject({
-      corridorY: 44,
-      blockTicks: 1,
-      blocked: false,
-      warningTicks: 3,
-      spawned: false,
-    });
-
-    // T+2: invisible wall blocks [33, 45] / [33, 46] even though 7558 NPCs have not spawned yet.
-    trappedEngine.advanceTick([33, 46]);
-    expect(olmState(trappedEngine).flameWalls[0]).toMatchObject({
-      blocked: true,
-      spawned: false,
-    });
-    expect(trappedEngine.getState().npcs.some((n) => n.id.startsWith('olm-fire-'))).toBe(false);
-    expect(trappedEngine.getState().playerPosition).toEqual([33, 44]);
-
-    // T+3: E/W corridor movement inside y=44 still works while N/S is blocked.
-    trappedEngine.advanceTick([31, 44]);
-    expect(trappedEngine.getState().playerPosition).toEqual([31, 44]);
-    expect(olmState(trappedEngine).flameWalls[0]?.spawned).toBe(false);
-
-    // T+4: NPC 7558 fire walls spawn for 7 active ticks.
-    trappedEngine.advanceTick([31, 44]);
-    expect(olmState(trappedEngine).flameWalls[0]).toMatchObject({
-      blocked: true,
-      spawned: true,
-      activeTicks: 7,
-    });
-    expect(trappedEngine.getState().npcs.some((n) => n.id.startsWith('olm-fire-'))).toBe(true);
-
-    // T+5..T+10: active for 7 ticks total, no expiry hit yet.
-    for (let t = 5; t <= 10; t++) {
-      trappedEngine.advanceTick([31, 44]);
-      expect(olmState(trappedEngine).flameWalls).toHaveLength(1);
-    }
-    expect(trappedEngine.getState().damageHistory.some((h) => h.source === 'OlmFlameWall')).toBe(false);
-
-    // T+11: expires after 7 active ticks / 9 blocked ticks, dealing 50-65 typeless damage if trapped.
-    trappedEngine.advanceTick([31, 44]);
-    expect(olmState(trappedEngine).flameWalls).toHaveLength(0);
-    expect(trappedEngine.getState().npcs.some((n) => n.id.startsWith('olm-fire-'))).toBe(false);
-    const scorchHit = trappedEngine.getState().damageHistory.find((h) => h.source === 'OlmFlameWall');
-    expect(scorchHit).toBeDefined();
-    expect(scorchHit?.attackType).toBe('typeless');
-    expect(scorchHit?.baseDamage).toBeGreaterThanOrEqual(50);
-    expect(scorchHit?.baseDamage).toBeLessThanOrEqual(65);
-    expect(hasGameMessage(trappedEngine, 'You are scorched by the imbued flames.')).toBe(true);
-
-    // T+12: N/S walkability is restored once the flame wall expires.
-    trappedEngine.advanceTick([31, 42]);
-    expect(trappedEngine.getState().playerPosition).toEqual([31, 42]);
-  });
-
-  it('leaps players off T+2 spawning Flame Wall rows 1 tile outside (or inside if outside is unwalkable) and discards walk target', () => {
-    // Interior wall row: corridorY=44 -> rows 43 & 45 -> player on [33, 45] leaps outside to [33, 46].
-    const outerEngine = makeEngine({ olmAttacks: false, olmSpecials: false }, [33, 44], 93);
-    outerEngine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
-    outerEngine.advanceTick([33, 45]);
-    expect(outerEngine.getState().playerPosition).toEqual([33, 45]);
-
-    outerEngine.advanceTick([33, 44]);
-    expect(outerEngine.getState().playerPosition).toEqual([33, 46]);
-    expect(outerEngine.didLastTickDiscardWalkTarget()).toBe(true);
-    const leapHit = outerEngine.getState().damageHistory.find((h) => h.source === 'OlmFlameWall');
-    expect(leapHit?.attackType).toBe('typeless');
-    expect(leapHit?.baseDamage).toBeGreaterThanOrEqual(7);
-    expect(leapHit?.baseDamage).toBeLessThanOrEqual(10);
-    expect(hasGameMessage(outerEngine, 'You leap away from the flame, getting slightly scorched in the process.')).toBe(
-      true,
-    );
-
-    // NE crystal rock [37, 52] unwalkable: corridorY=50, player on [37, 51] falls back inside to [37, 50].
-    const neRockEngine = makeEngine({ olmAttacks: false, olmSpecials: false }, [37, 50], 94);
-    neRockEngine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
-    neRockEngine.advanceTick([37, 51]);
-    expect(neRockEngine.getState().playerPosition).toEqual([37, 51]);
-    neRockEngine.advanceTick([37, 51]);
-    expect(neRockEngine.getState().playerPosition).toEqual([37, 50]);
-    expect(neRockEngine.didLastTickDiscardWalkTarget()).toBe(true);
-  });
-
-  it('prevents Flame Wall from spawning on Flame Skip edge rows (y <= 36 and y >= 51) without falling back to an auto or catch-up', () => {
-    // South 2 rows (y <= 36, including entrance y=34 and East 4:1 Flame Skip [36, 36]) and
-    // North 2 rows (y >= 51, including West 4:1 Flame Skip [29, 51]) fail Flame Wall spawn.
-    for (const [pos, side] of [
-      [[32, 34], 'east'],
-      [[35, 35], 'east'],
-      [[36, 36], 'east'],
-      [[29, 51], 'west'],
-      [[32, 52], 'west'],
-    ] as const) {
-      const skipCmdEngine = makeEngine({ olmAttacks: false, olmSpecials: false, olmSide: side }, [...pos], 98);
-      const handled = skipCmdEngine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
-      expect(handled).toBe(true);
-      expect(olmState(skipCmdEngine).flameWalls).toHaveLength(0);
-      expect(skipCmdEngine.getLastTickEvents()).toHaveLength(0);
-    }
-
-    // Boundary corridorY rows (37 and 50) spawn both 10-tile fire walls (y=36,38 and y=49,51).
-    for (const [pos, expectedCorridorY] of [
-      [[37, 37], 37],
-      [[28, 50], 50],
-    ] as const) {
-      const edgeValidEngine = makeEngine({ olmAttacks: false, olmSpecials: false }, [...pos], 99);
-      edgeValidEngine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
-      expect(olmState(edgeValidEngine).flameWalls).toHaveLength(1);
-      expect(olmState(edgeValidEngine).flameWalls[0]?.corridorY).toBe(expectedCorridorY);
-      for (let t = 1; t <= 4; t++) {
-        edgeValidEngine.advanceTick([...pos]);
-      }
-      expect(edgeValidEngine.getState().npcs.filter((n) => n.id.startsWith('olm-fire-'))).toHaveLength(20);
-    }
-
-    // Live empowered Head-phase rolls while standing on East [36, 36] and West [29, 51] Flame Skip
-    // tiles (Claws defeated so Portals/Crystal Burst cannot move the player off the edge row)
-    // produce blank failed Flame Wall ticks with no walls/projectiles/messages and no catch-up.
-    for (const [pos, side, seed] of [
-      [[36, 36], 'east', 101],
-      [[29, 51], 'west', 102],
-    ] as const) {
-      const liveSkipEngine = makeEngine(
-        { olmAttacks: true, olmSpecials: true, olmStartPhase: 'head', olmSide: side },
-        [...pos],
-        seed,
-      );
-      let blankFailedSlots = 0;
-      let prevNonShiftedAutoBlankTick = -1;
-
-      for (let t = 1; t <= 240; t++) {
-        liveSkipEngine.advanceTick([...pos]);
-        const snap = olmState(liveSkipEngine);
-        expect(snap.flameWalls).toHaveLength(0);
-
-        const events = liveSkipEngine.getLastTickEvents();
-        const headAttacked =
-          snap.head.seqStartTick === t &&
-          (snap.head.seqId === OLM_SEQS.headEmpowered.attackLeft ||
-            snap.head.seqId === OLM_SEQS.headEmpowered.attackMiddle ||
-            snap.head.seqId === OLM_SEQS.headEmpowered.attackRight);
-        const hasAutoOrFlameProj = events.some(
-          (ev) =>
-            isEncounterVisualEvent(ev) &&
-            (ev.projectiles ?? []).some(
-              (p) =>
-                p.spotAnimId === OLM_SPOTANIMS.magicAuto ||
-                p.spotAnimId === OLM_SPOTANIMS.rangeAuto ||
-                p.spotAnimId === OLM_SPOTANIMS.fireWallTravel1 ||
-                p.spotAnimId === OLM_SPOTANIMS.fireWallTravel2,
-            ),
-        );
-        const anyGameMsg = events.some((ev) => ev.type === 'game_message');
-
-        // A blank failed Flame Wall plays the head attack seq without auto/flame projectiles or special messages.
-        if (headAttacked && !hasAutoOrFlameProj && !anyGameMsg) {
-          blankFailedSlots++;
-          // AUTO_1 (t%16===4) is followed by NULL; AUTO_2 (t%16===12) is followed by SPECIAL (no claws in Head Phase).
-          if (t >= 12 && (t % 16 === 4 || t % 16 === 12)) {
-            prevNonShiftedAutoBlankTick = t;
-          }
-        } else if (prevNonShiftedAutoBlankTick >= 0 && t === prevNonShiftedAutoBlankTick + 4) {
-          // Verify no catch-up attack fires on the following NULL/SPECIAL slot.
-          expect(snap.head.seqStartTick).not.toBe(t);
-          expect(hasAutoOrFlameProj).toBe(false);
-          prevNonShiftedAutoBlankTick = -1;
-        }
-      }
-
-      expect(blankFailedSlots).toBeGreaterThanOrEqual(1);
-    }
-  });
-
   it('discards walk target when Crystal Burst shoves the player so they do not walk back onto the crystal', () => {
     const engine = makeEngine({ olmAttacks: false, olmSpecials: false }, [34, 44], 96);
     engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-crystal-burst' });
@@ -3460,10 +3262,57 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(state.playerPosition).not.toEqual([34, 44]);
     expect(state.playerForcedMove).toEqual({ from: [34, 44], to: state.playerPosition });
     expect(events.filter((ev) => ev.type === 'player_forced_move')).toMatchObject([
-      { from: [34, 44], to: state.playerPosition, sequenceId: OLM_CRYSTAL_BURST_SHOVE_SEQ },
+      { from: [34, 44], to: state.playerPosition, sequenceId: OLM_KNOCKBACK_SEQ },
     ]);
     expect(events.some((ev) => ev.type === 'attack_started' && ev.sourceId === 'player')).toBe(false);
     expect(engine.getAttackTarget()).toBe(OLM_LEFT_CLAW_ACTOR_ID);
+  });
+
+  it.each(OLM_BURST_SHOVE_ATTACKS)('keeps the claw targeted after Crystal Burst: $name', (capture) => {
+    // The lance swings at tick 1 and is due again at tick 5. Use east-wall tiles and deterministic
+    // shove rolls to reproduce the capture's range and relative timing with that cadence.
+    const start: Coordinate = [37, 40];
+    const landing: Coordinate = capture.stepBack ? [36, 40] : [37, 41];
+    // A fixed element keeps the Random element draw out of the seeded shove rolls.
+    const engine = makeEngine({ olmSpecials: false, olmElement: 'acid' }, start, capture.stepBack ? 1 : 96);
+    // The claw can be targeted once the opening rise is over; the capture's ticks count from there.
+    waitForOpeningRise(engine, start);
+    const t0 = engine.currentTick;
+    engine.setEquipment(LANCE_GEAR);
+    engine.setSelectedAttackStyleIndex(0);
+    engine.applyAction({ type: 'attackTarget', targetId: OLM_LEFT_CLAW_ACTOR_ID });
+    const playerAttacks = () =>
+      engine.getLastTickEvents().filter((event) => event.type === 'attack_started' && event.sourceId === 'player');
+
+    const shoveTick = t0 + 5 - (capture.dueTick - capture.shoveTick);
+    const castTick = shoveTick - 4;
+    for (let tick = t0 + 1; tick <= shoveTick; tick++) {
+      if (engine.currentTick === castTick) {
+        engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-crystal-burst' });
+      }
+      engine.advanceTick(start);
+      expect(playerAttacks()).toEqual(
+        tick === t0 + 1 ? [expect.objectContaining({ tick: t0 + 1, targetId: OLM_LEFT_CLAW_ACTOR_ID })] : [],
+      );
+    }
+
+    expect(engine.getAttackTarget()).toBe(OLM_LEFT_CLAW_ACTOR_ID);
+    expect(engine.getState()).toMatchObject({
+      playerPosition: landing,
+      playerForcedMove: { from: start, to: landing },
+      playerMovementPath: [],
+    });
+    expect(engine.getLastTickEvents()).toContainEqual(
+      expect.objectContaining({ type: 'player_forced_move', tick: shoveTick, sequenceId: capture.sequenceId }),
+    );
+
+    // No fresh attack click. The target supplies any step back into range.
+    engine.advanceTick(landing);
+    const expectedSwingTick = shoveTick + (capture.swingTick - capture.shoveTick);
+    expect(playerAttacks()).toEqual([
+      expect.objectContaining({ tick: expectedSwingTick, targetId: OLM_LEFT_CLAW_ACTOR_ID }),
+    ]);
+    expect(engine.getState().playerMovementPath).toEqual(capture.stepBack ? [start] : []);
   });
 
   it('discards walk target when Teleport Portal warps the player so they do not run back to the origin tile', () => {
@@ -3526,19 +3375,6 @@ function firstStandardAuto(engine: SimulationEngine, tile: Coordinate) {
   throw new Error('No standard auto landed');
 }
 
-/** Advances one tick and returns it; throws instead of spinning once the run can no longer advance. */
-function stepTick(engine: SimulationEngine, walkTarget: Coordinate): number {
-  const before = engine.currentTick;
-  engine.advanceTick([...walkTarget]);
-  if (engine.currentTick !== before + 1) throw new Error(`The run stopped advancing at tick ${before}`);
-  return engine.currentTick;
-}
-
-/** Advances until `tick` has completed (each step either advances or throws, so this always ends). */
-function advanceToTick(engine: SimulationEngine, tick: number, walkTarget: Coordinate): void {
-  while (engine.currentTick < tick) stepTick(engine, walkTarget);
-}
-
 /** Advances the two ticks a portal triggered on the last completed tick stays unpublished, then reads it. */
 function revealedPortal(engine: SimulationEngine, walkTarget: Coordinate) {
   for (let t = 0; t < 2; t++) {
@@ -3554,9 +3390,4 @@ function triggeredLightning(seed: number, startPos: Coordinate, mechanics: Parti
   const engine = makeEngine(mechanics, startPos, seed);
   engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-lightning' });
   return olmState(engine).lightningBolts;
-}
-
-/** An encounter event's `position` (encounter events are untyped in the `GameEvent` union). */
-function positionOf(event: GameEvent): unknown {
-  return (event as { readonly position?: unknown }).position;
 }

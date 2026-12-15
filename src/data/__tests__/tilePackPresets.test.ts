@@ -93,6 +93,36 @@ describe('Duke tile-marker preset', () => {
   });
 });
 
+describe('Leviathan tile pack', () => {
+  it("round-trips the supplied export in the Leviathan's own region", () => {
+    const preset = getPresetsForEncounter('leviathan').find(({ id }) => id === 'leviathan_tiles');
+    expect(preset).toBeDefined();
+    expect(preset?.defaultActive).toBe(true);
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(
+      exportRuneLiteMarkers(preset?.markers ?? [], 'leviathan') ?? '[]',
+    );
+    expect(points).toHaveLength(95);
+    expect(points.every(({ regionId, z }) => regionId === 8291 && z === 0)).toBe(true);
+    expect(points).toContainEqual({
+      regionId: 8291,
+      regionX: 21,
+      regionY: 39,
+      z: 0,
+      color: '#FF0CA596',
+      label: 'Lightning',
+    });
+    // A transparent border keeps its label and gets the stated fill.
+    expect(preset?.markers).toContainEqual({
+      x: 27,
+      y: 39,
+      color: '#0BEDAD',
+      opacity: 0,
+      fillOpacity: 0.2,
+      label: 'ww',
+    });
+  });
+});
+
 describe('Colosseum tile-marker preset', () => {
   function colosseumPack() {
     const preset = getPresetsForEncounter('sol_heredit').find((candidate) => candidate.id === 'sol_heredit_colosseum');
@@ -209,5 +239,37 @@ describe('Godfly tile pack', () => {
     expect(preset.markers.every((m) => m.fillOpacity === 0.2)).toBe(true);
     expect(preset.markers.filter((m) => m.opacity === 0)).toHaveLength(24);
     expect(preset.markers.filter((m) => m.opacity === 0.1)).toHaveLength(6);
+  });
+});
+
+describe('RoboSpear tile pack', () => {
+  // Module:Tile_markers/Yama_RoboSpear.json, revision 15109750: 37 tiles in region 6045.
+  it("carries the wiki module's tiles, labels and colors", () => {
+    const preset = getPresetById('yama_p3_robospear');
+    expect(preset).toBeDefined();
+    if (!preset) return;
+
+    expect(preset.encounterKind).toBe('yama_p3');
+    expect(preset.markers).toHaveLength(37);
+    expect(preset.markers.every((m) => m.fillOpacity === 0.2)).toBe(true);
+    expect(preset.markers.find((m) => m.label === 'P')).toMatchObject({ x: 29, y: 34, color: '#000AFF' });
+    const cycle = preset.markers
+      .filter((m) => m.color === '#FFFFFF' && m.label !== undefined && /^\d/.test(m.label))
+      .map(({ x, y, label }) => [label, x, y]);
+    expect(cycle).toEqual(
+      expect.arrayContaining([
+        ['1', 27, 34],
+        ['2', 30, 28],
+        ['3', 28, 25],
+        ['4', 30, 24],
+        ['5', 24, 26],
+        ['6', 26, 21],
+        ['7 SKIP', 30, 22],
+        ['8', 35, 23],
+        ['9', 33, 28],
+      ]),
+    );
+    expect(cycle).toHaveLength(9);
+    expect(preset.markers.filter((m) => m.color === '#37D0D3')).toHaveLength(17);
   });
 });

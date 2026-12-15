@@ -18,7 +18,7 @@ import type { ReplayClickType, ReplayCursorTrack, ReplayViewportState } from '..
 import { resolveReplayMobileChromeScale, resolveReplaySafeAreaInsets } from '../core/replayPresentation';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import type { ItemActionOption } from '../data/itemEffects';
-import { weaponHasSpecialAttack } from '../data/specialAttacks';
+import { weaponHasSimulatedSpecialAttack } from '../data/specialAttacks';
 import { withProfile } from '../debug/renderProfiler';
 import { LOBBY_BOSS_NPCS } from '../encounters/lobby/metadata';
 import { type EncounterCameraConfig, encounterDefaultCamera } from '../encounters/presentationModules';
@@ -121,7 +121,12 @@ import { type GroundItem, groundItemsAtTile } from '../types/groundItems';
 import type { Inventory } from '../types/inventory';
 import type { LineMarker, TileEdgeRef } from '../types/lineMarkers';
 import { DEFAULT_LINE_MARKER_WIDTH } from '../types/lineMarkers';
-import { getNpcHighlightMenuColor, type NpcHighlightEntry, type NpcHighlightMode } from '../types/npcHighlight';
+import {
+  getNpcHighlightMenuColor,
+  type NpcHighlightEntry,
+  type NpcHighlightMode,
+  type SceneNpcHighlight,
+} from '../types/npcHighlight';
 import { hiddenPillarLocIds, type PillarAdditionsPlugins } from '../types/pillarAdditions';
 import type { PlayerConfig } from '../types/player';
 import type { PracticeSessionState } from '../types/practiceSession';
@@ -153,9 +158,11 @@ import {
   type Ray3D,
   rayFindInteractiveLoc,
   rayFindInteractiveLocWithCoord,
+  rayFindLocInteraction,
   rayHitsNpc,
   useContextMenu,
   type ViewportEntityContext,
+  type ViewportGroundZ,
 } from './ContextMenu';
 import {
   type GroundItemMenuContext,
@@ -169,7 +176,7 @@ import { chromeZoomStyle, useZoomTransition } from './chromeZoom';
 import { DETAILED_DPS_SEED_HEIGHT, DetailedDpsOverlay } from './DetailedDpsOverlay';
 import { EncounterInterfaceOverlaySlot, encounterInterfaceBlocksGameView } from './EncounterInterfaceOverlaySlot';
 import { GamePanel as GamePanelBase } from './GamePanel';
-import { getEncounterMapFootprint } from './gridEncounterMapSquare';
+import { getEncounterLocInteractions, getEncounterMapFootprint } from './gridEncounterMapSquare';
 import { HintBar } from './HintBar';
 import { InfoBoxOverlay, InfoBoxPanel } from './InfoBox';
 import { selectInfoboxes } from './InfoBox/selectInfoboxes';
@@ -177,7 +184,12 @@ import { TopChrome, type TopChromeProps } from './launcher/TopChrome';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { MobileLayoutEditBar } from './MobileLayoutEditBar';
 import { MobileToolWindow } from './MobileToolWindow';
-import { hasNpcClickAction, type NpcClickAction, resolveInteractiveNpcPick } from './npcInteraction';
+import {
+  hasNpcClickAction,
+  type NpcClickAction,
+  ordinaryNpcClickAction,
+  resolveInteractiveNpcPick,
+} from './npcInteraction';
 import { PixelComposedLayer, tileFill } from './PixelComposedLayer';
 import { PRAYER_FLICK_PANEL_HEIGHT, PrayerFlickOverlay } from './PrayerFlickOverlay';
 import { ReplayControls, type ReplayControlsProps } from './ReplayControls';
@@ -187,6 +199,7 @@ import { TileMarkerColorPicker } from './TileMarkerColorPicker';
 import { TileMarkerLabelEditor } from './TileMarkerLabelEditor';
 import {
   buildGroundItemTooltip,
+  buildLocInteractionTooltip,
   buildLocTooltip,
   buildMenuEntryTooltip,
   buildNpcTooltip,
@@ -491,6 +504,8 @@ export interface GridProps {
   onDropItem?: (inventoryIndex: number) => void;
   /** Right-click "Take" on a pile in the viewport. */
   onTakeGroundItem?: (groundItemId: string) => void;
+  /** A click on one of the encounter's usable scenery objects, by its key. */
+  onLocInteraction?: (key: string) => void;
   onSwapInventorySlots?: (fromIndex: number, toIndex: number) => void;
   inventoryTags?: Record<string, string>;
   showInventoryTags?: boolean;
@@ -713,7 +728,7 @@ export interface GridProps {
   npcHighlights?: NpcHighlightEntry[];
   showNpcHighlights?: boolean;
   /** The highlights the scene draws (`sceneNpcHighlights`): the player's while their plugin is on, plus the encounter's declared ones. Absent, the scene draws the player's while `showNpcHighlights`. The menu and panel read only `npcHighlights`. */
-  sceneNpcHighlights?: NpcHighlightEntry[];
+  sceneNpcHighlights?: SceneNpcHighlight[];
   /** NPC Highlights plugin: paint a highlighted NPC's menu entries in its color. */
   npcHighlightColorMenuEntries?: boolean;
   customMenuSwapsEnabled?: boolean;
@@ -1142,6 +1157,10 @@ const ViewportEntityBridge: React.FC<{
       }
 
       if (!isLobby) {
+        const interaction = rayFindLocInteraction(ray, entityContext.locInteractions, entityContext.locGroundZ);
+        if (interaction) {
+          return hover(`loc-interaction:${interaction.key}`, buildLocInteractionTooltip(interaction), 'red', null);
+        }
         const { locs } = entityContext;
         if (locs && locs.length > 0) {
           const locType = rayFindInteractiveLoc(ray, locs);
@@ -1307,6 +1326,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     onUseItem,
     onDropItem,
     onTakeGroundItem,
+    onLocInteraction,
     onSwapInventorySlots,
     inventoryTags,
     showInventoryTags,
@@ -2429,6 +2449,15 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     [renderedLocs, hiddenLocIds],
   );
 
+  // The encounter's usable objects, and the ground they stand on: the arena's own level
+  // (`EncounterDescriptor.mapLevel`), so a click box sits on its object and not at level 0 beneath
+  // it. The heights are read at pick time: the terrain loads after this first renders.
+  const locInteractions = useMemo(() => getEncounterLocInteractions(encounterKind), [encounterKind]);
+  const locGroundZ = useCallback<ViewportGroundZ>(
+    (x, y) => -getTerrainHeightInterpolated(sceneBuilder.getTerrainHeights?.() ?? null, x, y) / 128,
+    [sceneBuilder],
+  );
+
   const entityContext = useMemo(
     (): ViewportEntityContext => ({
       // The no-ray footprint menu offers the same primary NPC as the coarse ray box, or none.
@@ -2438,6 +2467,9 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       npcId: fallbackPrimaryNpc?.npcTypeId,
       npcActorId: fallbackPrimaryNpc?.id,
       locs: interactionLocs,
+      locInteractions,
+      locGroundZ,
+      onLocInteraction,
       pickNpcs,
       attackTargetActorId: simulationState.attackTarget,
       pickGroundItems,
@@ -2448,6 +2480,9 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       fallbackPrimaryNpc,
       npcTypeLoader,
       interactionLocs,
+      locInteractions,
+      locGroundZ,
+      onLocInteraction,
       pickNpcs,
       simulationState.attackTarget,
       pickGroundItems,
@@ -2464,15 +2499,33 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   // An encounter interface open over the game view blocks it: the scene takes no click, menu or hover until it closes.
   const sceneInputBlocked = encounterInterfaceBlocksGameView(simulationState.encounter);
 
+  // An ordinary click on an NPC carries the action its type binds a left click to, as its menu entry would.
+  const ordinaryNpcActionOf = useCallback(
+    (actorId: string): NpcClickAction | undefined => {
+      const npc = latestNpcsRef.current.find((candidate) => candidate.id === actorId);
+      if (!npc || !npcTypeLoader) return undefined;
+      try {
+        return ordinaryNpcClickAction(npcTypeLoader.load(npc.npcTypeId));
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        return undefined;
+      }
+    },
+    [npcTypeLoader],
+  );
+
   const wrappedOnTileClick = useCallback(
     (coord: Coordinate, ctrlKey?: boolean, actorIdOverride?: string | null) => {
       if (getModifiers().shift) {
         onTileClick(coord, ctrlKey, null);
-      } else {
-        onTileClick(coord, ctrlKey, actorIdOverride !== undefined ? actorIdOverride : hoveredNpcActorIdRef.current);
+        return;
       }
+      const actorId = actorIdOverride !== undefined ? actorIdOverride : hoveredNpcActorIdRef.current;
+      const npcAction = actorId ? ordinaryNpcActionOf(actorId) : undefined;
+      if (npcAction) onTileClick(coord, ctrlKey, actorId, npcAction);
+      else onTileClick(coord, ctrlKey, actorId);
     },
-    [onTileClick],
+    [onTileClick, ordinaryNpcActionOf],
   );
 
   const handleNpcAction = useCallback(
@@ -2549,6 +2602,15 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
           onTakeGroundItem(groundItemHit.groundItemId);
           return true;
         }
+      }
+
+      // A usable object: the click is the interaction itself (a red X), never a walk to its tile.
+      const interaction = entityContext.onLocInteraction
+        ? rayFindLocInteraction(ray, entityContext.locInteractions, entityContext.locGroundZ)
+        : null;
+      if (interaction) {
+        entityContext.onLocInteraction?.(interaction.key);
+        return true;
       }
 
       if (entityContext.locs && entityContext.locs.length > 0) {
@@ -3261,9 +3323,10 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         minimapNpcDotUrl={minimapNpcDotUrl}
                         mapSquare={mapFootprint?.origin}
                         arenaBlock={arenaBlock}
+                        mapLevel={encounterRenderConfig?.arenaLevel}
                         speedMultiplier={speedMultiplier}
                         arenaBounds={getArenaBounds()}
-                        hasSpecialAttack={weaponHasSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
+                        hasSpecialAttack={weaponHasSimulatedSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
                         soulreaperStacks={soulreaperDisplayedStacks(
                           playerEquipment?.weapon,
                           simulationState.soulreaperStacks,
@@ -3527,7 +3590,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         isSpecialAttackActive={displayedSpecialAttackActive}
                         pendingSpecialAttackToggles={displayedPendingSpecialAttackToggles}
                         onSpecialAttackToggle={onSpecialAttackToggle}
-                        hasSpecialAttack={weaponHasSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
+                        hasSpecialAttack={weaponHasSimulatedSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
                         quickPrayersActive={quickPrayersActive}
                         onQuickPrayerToggle={onQuickPrayerToggle}
                         onQuickPrayerSetup={onQuickPrayerSetup}

@@ -38,7 +38,7 @@ import {
 } from '../core/splitMeshByAlpha';
 import type { NpcDeathClipRenderConfig, NpcRenderConfig } from '../scene/encounterRenderConfig';
 import type { ModelBounds, NpcHitTestData } from '../scene/types';
-import { getLocCenterHeight } from '../shared/renderUtils';
+import { npcGroundZ } from '../shared/renderUtils';
 import {
   type AnimClipRef,
   type AnimPlayMode,
@@ -61,12 +61,6 @@ import {
   npcMovementHoldSettledCycle,
 } from './npcRenderPosition';
 import { isNpcStandingAt } from './npcStanding';
-
-/**
- * Health bar width in pixels by NPC size, capped at size 5. Every width here has a sprite set under
- * `/assets/ui/healthbar/`, which the preloader warms from this table.
- */
-export const HEALTHBAR_WIDTH_BY_SIZE: Readonly<Record<number, number>> = { 1: 40, 2: 60, 3: 80, 4: 100, 5: 120 };
 
 export const PRIMARY_NPC_ACTOR_ID = 'primary-npc';
 
@@ -113,6 +107,8 @@ export interface NpcTypeLoadConfig {
   walkSeqId?: number;
   idlePlayMode?: AnimPlayMode;
   attackClips?: Record<string, number>;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.interruptClips}. */
+  interruptClips?: readonly string[];
   deathSeqId?: number;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.spawnSeqId}. */
   spawnSeqId?: number;
@@ -138,7 +134,6 @@ export interface NpcTypeLoadConfig {
 export interface NpcOverlayHeights {
   readonly hitsplatHeight: number;
   readonly healthBarHeight: number;
-  readonly healthBarWidth: number;
   readonly baseHeight: number;
 }
 
@@ -1096,13 +1091,13 @@ export class NpcInstanceManager {
       }
 
       const typeData = this.typeRegistry.get(instance.npcTypeId);
-      const attackClips = typeData?.animationSet?.attackClips;
+      const animationSet = typeData?.animationSet;
 
       const triggers = attackTriggersByActor.get(actorId) ?? this.pendingAttackTriggersByActor.get(actorId);
       if (triggers) {
         this.pendingAttackTriggersByActor.delete(actorId);
         for (const trigger of triggers) {
-          this.applyAttackTrigger(instance, attackClips, trigger);
+          this.applyAttackTrigger(instance, animationSet ?? undefined, trigger);
         }
       }
 
@@ -1153,6 +1148,7 @@ export class NpcInstanceManager {
                 ? undefined
                 : trigger.durationGameTicks * CLIENT_TICKS_PER_GAME_TICK,
             delayClientTicks: trigger.delayClientTicks,
+            interrupts: trigger.clipId !== undefined && animationSet.interruptClips?.has(trigger.clipId) === true,
           })
         : undefined;
     });
@@ -1174,7 +1170,7 @@ export class NpcInstanceManager {
     if (!controller || !animationSet) return false;
     const result = timeline.sample(destination, animationSet, (clipId) => {
       const clip = animationSet.attackClips?.[clipId];
-      return clip ? npcPrimarySpec(clip) : null;
+      return clip ? npcPrimarySpec(clip, { interrupts: animationSet.interruptClips?.has(clipId) === true }) : null;
     });
     const spawnPrimary = this.sampleSpawnPrimary(instance, destination.cycle);
     if (result.firstCycle === undefined) {
@@ -1276,9 +1272,10 @@ export class NpcInstanceManager {
 
   private applyAttackTrigger(
     instance: NpcRenderInstance,
-    attackClips: Record<string, AnimClipRef> | undefined,
+    animationSet: NpcAnimationSet | undefined,
     trigger: NpcAnimationTrigger,
   ): void {
+    const attackClips = animationSet?.attackClips;
     const triggerTick = trigger.tick;
     if (triggerTick !== undefined) {
       const previousTriggers = this.appliedAttackTriggers.get(instance);
@@ -1296,7 +1293,12 @@ export class NpcInstanceManager {
       trigger.durationGameTicks !== undefined ? trigger.durationGameTicks * CLIENT_TICKS_PER_GAME_TICK : undefined;
     const delayClientTicks = trigger.delayClientTicks;
     if (clipId && attackClips?.[clipId]) {
-      instance.animController!.triggerAttack({ clip: attackClips[clipId], durationClientTicks, delayClientTicks });
+      instance.animController!.triggerAttack({
+        clip: attackClips[clipId],
+        durationClientTicks,
+        delayClientTicks,
+        interrupts: animationSet?.interruptClips?.has(clipId) === true,
+      });
     } else {
       instance.animController!.triggerAttack({ durationClientTicks, delayClientTicks });
     }
@@ -1442,22 +1444,16 @@ export class NpcInstanceManager {
     return this.typeRegistry.get(npcTypeId)?.faceSplitMap ?? null;
   }
 
-  getNpcTypeOverlayHeights(
-    npcTypeId: number,
-  ): { hitsplatHeight: number; healthBarHeight: number; healthBarWidth: number } | null {
+  getNpcTypeOverlayHeights(npcTypeId: number): { hitsplatHeight: number; healthBarHeight: number } | null {
     const typeData = this.typeRegistry.get(npcTypeId);
     if (!typeData?.modelBounds) return null;
 
     const bounds = typeData.modelBounds;
     const effectiveHeight = (-bounds.minY * typeData.heightScale) / 128;
 
-    const size = typeData.size;
-    const healthBarWidth = HEALTHBAR_WIDTH_BY_SIZE[Math.min(size, 5)] ?? 40;
-
     return {
       hitsplatHeight: effectiveHeight / 2 / 128,
       healthBarHeight: (effectiveHeight + 15) / 128,
-      healthBarWidth,
     };
   }
 
@@ -1485,7 +1481,6 @@ export class NpcInstanceManager {
     return {
       hitsplatHeight: modelHeight / 2 / 128,
       healthBarHeight: configuredBar ?? (modelHeight + 15) / 128,
-      healthBarWidth: typeHeights.healthBarWidth,
       baseHeight: geometry.modelMatrix[14],
     };
   }
@@ -1710,9 +1705,9 @@ export class NpcInstanceManager {
     const SCALE = 1 / 128;
     const tx = position[0] + size / 2;
     const ty = position[1] + size / 2;
+    // The ground under its centre (burst capture, 2026-12-01: the Leviathan's is -88 against -144 at its corners).
     const tz =
-      getLocCenterHeight(this.terrainHeights, position[0], position[1], size, size) +
-      (modelLift + heightOffset) * MODEL_SCALE;
+      npcGroundZ(this.terrainHeights, position[0], position[1], size) + (modelLift + heightOffset) * MODEL_SCALE;
     const theta = (facingAngle / 2048) * 2 * Math.PI;
     const cos = Math.cos(theta);
     const sin = Math.sin(theta);
@@ -2579,6 +2574,7 @@ export class NpcInstanceManager {
         animationSet.attackClips = attackClips;
         animationSet.attack = attackClips.default;
       }
+      if (config?.interruptClips?.length) animationSet.interruptClips = new Set(config.interruptClips);
 
       this.loadLifecycleClips(animSystem, config, animationSet);
       return animationSet;
@@ -2624,6 +2620,7 @@ export class NpcInstanceManager {
       animationSet.attackClips = attackClips;
       animationSet.attack = attackClips.default;
     }
+    if (config?.interruptClips?.length) animationSet.interruptClips = new Set(config.interruptClips);
   }
 
   /** The one-shot clips bracketing an instance's life: spawn, the default death and per-cause deaths. */

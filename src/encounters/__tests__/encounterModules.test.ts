@@ -14,13 +14,16 @@ import { YamaSceneCompositor } from '../../render/scene/YamaSceneCompositor';
 import { encounterScene, UNBOOTSTRAPPED_CACHE_MANAGER } from '../../test/helpers/encounterScene';
 import { BOOLEAN_MECHANICS_KEY_SET, type MechanicsConfig, mergeMechanicsConfig } from '../../types/simulation';
 import {
+  BANDOS_KIND,
   baseEncounterKind,
   canonicalEncounterKind,
   ENCOUNTER_CATALOG,
   isEncounterListed,
+  LEVIATHAN_KIND,
   REGISTERED_CATALOG_KINDS,
   RETIRED_ENCOUNTER_KINDS,
 } from '../catalog';
+import { LEVIATHAN_CENTER, START_TILE as LEVIATHAN_START_TILE } from '../leviathan/arena';
 import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS, LOBBY_PORTALS } from '../lobby/metadata';
 import {
   ENCOUNTER_CORE_MODULES,
@@ -64,7 +67,18 @@ const YAMA_VARIANT_KINDS = [
 ] as const;
 
 /** Every kind that owns a descriptor, i.e. is selectable in the picker in its own right. */
-const BASE_KINDS = ['yama_p3', 'lobby', 'sol_heredit', 'inferno', 'duke', 'zulrah', 'vardorvis', 'great_olm'] as const;
+const BASE_KINDS = [
+  'yama_p3',
+  'lobby',
+  'sol_heredit',
+  'inferno',
+  'duke',
+  'zulrah',
+  'leviathan',
+  'vardorvis',
+  'great_olm',
+  'bandos',
+] as const;
 const BETA_ENCOUNTERS = [{ kind: 'sol_heredit', displayName: 'Fortis Colosseum', actorId: 'lobby-npc-2' }] as const;
 
 describe('encounter registration invariants', () => {
@@ -113,7 +127,7 @@ describe('encounter registration invariants', () => {
     const beta = ENCOUNTER_CORE_MODULES.flatMap((module) =>
       module.descriptor.isWorkInProgress ? [module.kind] : [],
     ).sort();
-    expect(beta).toEqual(['duke', 'great_olm', 'sol_heredit', 'vardorvis', 'zulrah']);
+    expect(beta).toEqual(['bandos', 'duke', 'great_olm', 'leviathan', 'sol_heredit', 'vardorvis', 'zulrah']);
     for (const variant of encounterRegistry.getDescriptor(YAMA_BASE_KIND)?.variants ?? []) {
       expect(variant.isWorkInProgress, variant.encounterKind).toBeUndefined();
     }
@@ -149,6 +163,59 @@ describe('encounter registration invariants', () => {
     }
   });
 
+  it('registers General Graardor as a listed beta encounter routed at /bandos, on plane 2 of its square', () => {
+    expect(ENCOUNTER_CATALOG.find((entry) => entry.kind === 'bandos')).toEqual({
+      kind: 'bandos',
+      variantKinds: [],
+      slug: 'bandos',
+      registered: true,
+      replayVersion: 2,
+    });
+    // Listed: the picker offers it. It has no lobby statue.
+    expect(isEncounterListed('bandos')).toBe(true);
+    expect(encounterRegistry.getDescriptor('bandos')).toMatchObject({
+      displayName: 'General Graardor',
+      mapSquare: { x: 44, y: 83 },
+      mapLevel: 2,
+      playerStart: [54, 42],
+      loadsMapLocs: true,
+      isWorkInProgress: true,
+      collision: { mode: 'auto', seed: [54, 46] },
+      victory: { narrative: 'GENERAL GRAARDOR DEFEATED' },
+    });
+    // The renderer stands actors and flies projectiles on the same level as the collision bake.
+    expect(getEncounterRenderConfig('bandos')?.arenaLevel).toBe(2);
+    // "Built by Mango" under the title: the same display name and profile as the Great Olm credit.
+    expect(encounterRegistry.getDescriptor('bandos')?.credits).toEqual({
+      authors: [{ name: 'Mango', github: 'Mangodrink' }],
+    });
+    expect(encounterRegistry.getDescriptor('great_olm')?.credits?.authors).toContainEqual({
+      name: 'Mango',
+      github: 'Mangodrink',
+    });
+    expect(SLUG_TO_KIND.get('bandos')).toBe('bandos');
+    expect(LOBBY_PORTALS.filter((portal) => portal.encounterKind === 'bandos')).toEqual([]);
+    expect(encounterRegistry.getDescriptor('bandos')?.description).not.toMatch(
+      /evidence|incomplete|capture|packet|provisional|bug/i,
+    );
+  });
+
+  it('declares the same usable objects on a descriptor as the live encounter answers with', () => {
+    // The viewport reads the descriptor (before and without a fight); the engine reads the encounter.
+    const kinds = encounterRegistry.getRegisteredKinds();
+    expect(kinds.filter((kind) => encounterRegistry.getDescriptorForKind(kind)?.locInteractions)).toEqual(['bandos']);
+    for (const kind of kinds) {
+      const live = encounterRegistry.create(kind).getLocInteractionTargets?.() ?? [];
+      expect(encounterRegistry.getDescriptorForKind(kind)?.locInteractions ?? [], kind).toEqual(live);
+    }
+    // Each object is a click target with a menu action and at least one tile to use it from.
+    for (const target of encounterRegistry.getDescriptor('bandos')?.locInteractions ?? []) {
+      expect(target.name.length, target.key).toBeGreaterThan(0);
+      expect(target.option.length, target.key).toBeGreaterThan(0);
+      expect(target.approachTiles.length, target.key).toBeGreaterThan(0);
+    }
+  });
+
   it('registers Great Olm as a listed encounter routed at /olm', () => {
     expect(ENCOUNTER_CATALOG.find((entry) => entry.kind === 'great_olm')).toMatchObject({
       registered: true,
@@ -179,6 +246,20 @@ describe('encounter registration invariants', () => {
       expect(copy, String(copy)).toBeTruthy();
       expect(copy, String(copy)).not.toMatch(/evidence|incomplete|capture|packet|provisional|bug/i);
     }
+  });
+
+  it('registers the Leviathan as a listed beta encounter routed at /awakened-leviathan, credited to Crecket', () => {
+    expect(ENCOUNTER_CATALOG.find((entry) => entry.kind === LEVIATHAN_KIND)).toMatchObject({
+      registered: true,
+      slug: 'awakened-leviathan',
+    });
+    expect(isEncounterListed(LEVIATHAN_KIND)).toBe(true);
+    expect(SLUG_TO_KIND.get('awakened-leviathan')).toBe(LEVIATHAN_KIND);
+    expect(encounterRegistry.getDescriptor(LEVIATHAN_KIND)).toMatchObject({
+      displayName: 'The Leviathan',
+      credits: { authors: [{ name: 'Crecket', github: 'Crecket' }] },
+      isWorkInProgress: true,
+    });
   });
 
   it.each(BETA_ENCOUNTERS)('marks $displayName with the Beta badge', ({ kind, displayName, actorId }) => {
@@ -227,11 +308,17 @@ describe('encounter registration invariants', () => {
     }
   });
 
-  it("words the Vardorvis statue's card as his encounter's descriptor", () => {
-    const descriptor = encounterRegistry.getDescriptor('vardorvis');
-    expect(Object.values(LOBBY_NPC_ENCOUNTERS).filter((card) => card.encounterKind === 'vardorvis')).toEqual([
-      { encounterKind: 'vardorvis', displayName: descriptor?.displayName, description: descriptor?.description },
+  it.each([
+    { kind: 'duke', actorId: 'lobby-npc-4' },
+    { kind: 'vardorvis', actorId: 'lobby-npc-5' },
+    { kind: LEVIATHAN_KIND, actorId: 'lobby-npc-6' },
+    { kind: BANDOS_KIND, actorId: 'lobby-npc-7' },
+  ])("words the $kind statue's one card as its encounter's descriptor", ({ kind, actorId }) => {
+    const descriptor = encounterRegistry.getDescriptor(kind);
+    expect(Object.entries(LOBBY_NPC_ENCOUNTERS).filter(([, card]) => card.encounterKind === kind)).toEqual([
+      [actorId, { encounterKind: kind, displayName: descriptor?.displayName, description: descriptor?.description }],
     ]);
+    expect(LOBBY_BOSS_NPCS.find((npc) => npc.actorId === actorId)).toMatchObject({ available: true });
   });
 
   it('sends every lobby portal to a registered encounter', () => {
@@ -408,7 +495,34 @@ describe('encounter registration invariants', () => {
     // Great Olm defaults to facing the East wall (yaw 270) and flips to West (yaw 90) when olmSide is 'west'.
     expect(encounterDefaultCamera('great_olm')).toEqual({ yaw: 270, pitch: -52, zoom: 220 });
     expect(encounterDefaultCamera('great_olm', { olmSide: 'west' })).toEqual({ yaw: 90, pitch: -52, zoom: 220 });
+    // The Leviathan faces its pool: east-north-east from the start by the west handholds, south-east from the
+    // pathfinder's north-west corner where an enraged start puts the player.
+    const leviathanView = { pitch: -45, zoom: 260 };
+    expect(encounterDefaultCamera(LEVIATHAN_KIND)).toEqual({
+      ...leviathanView,
+      yaw: orbitYawToward(LEVIATHAN_START_TILE, LEVIATHAN_CENTER),
+    });
+    expect(encounterDefaultCamera(LEVIATHAN_KIND).yaw).toBeGreaterThan(270);
+    expect(encounterDefaultCamera(LEVIATHAN_KIND).yaw).toBeLessThan(315);
+    expect(encounterDefaultCamera(LEVIATHAN_KIND, { leviathanStartPhase: 'opening' })).toEqual(
+      encounterDefaultCamera(LEVIATHAN_KIND),
+    );
+    expect(encounterDefaultCamera(LEVIATHAN_KIND, { leviathanStartPhase: 'enrage' })).toEqual({
+      ...leviathanView,
+      yaw: 225,
+    });
     expect(encounterDefaultCamera('unknown_encounter')).toEqual(FALLBACK_ENCOUNTER_CAMERA);
+  });
+
+  it('opens a real Leviathan run facing the pool from where each start puts the player', () => {
+    for (const leviathanStartPhase of ['opening', 'enrage']) {
+      const state = new SimulationEngine({
+        encounter: encounterRegistry.create(LEVIATHAN_KIND),
+        mechanics: { leviathanStartPhase },
+      }).getState();
+      const { yaw } = encounterDefaultCamera(state.encounter.kind, state.mechanicsConfig);
+      expect(yaw, leviathanStartPhase).toBe(orbitYawToward(state.playerPosition, LEVIATHAN_CENTER));
+    }
   });
 
   it('opens a real Colosseum run on the view of its start, from the snapshot Grid reads at scene entry', () => {
@@ -631,8 +745,10 @@ describe('encounter catalog invariants', () => {
         ['inferno', 'inferno'],
         ['awakened-duke', 'duke'],
         ['zulrah', 'zulrah'],
+        ['awakened-leviathan', 'leviathan'],
         ['awakened-vardorvis', 'vardorvis'],
         ['olm', 'great_olm'],
+        ['bandos', 'bandos'],
       ]),
     );
   });
@@ -761,7 +877,17 @@ describe('encounter catalog invariants', () => {
       expect(pitch, module.kind).toBeLessThanOrEqual(0);
       expect(span, module.kind).toBeGreaterThan(0);
     }
-    expect(portrayed.sort()).toEqual(['duke', 'great_olm', 'inferno', 'sol_heredit', 'vardorvis', 'yama_p3', 'zulrah']);
+    expect(portrayed.sort()).toEqual([
+      'bandos',
+      'duke',
+      'great_olm',
+      'inferno',
+      'leviathan',
+      'sol_heredit',
+      'vardorvis',
+      'yama_p3',
+      'zulrah',
+    ]);
   });
 
   it('collects every npc clip a render config declares', () => {

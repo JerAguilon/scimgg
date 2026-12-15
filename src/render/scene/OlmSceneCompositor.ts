@@ -5,7 +5,6 @@ import { olmPartHighlightColor } from '../../encounters/greatOlm/attackableHighl
 import {
   buildOlmArenaConfig,
   isInOlmFov,
-  isOlmMainFloorTile,
   OLM_ARENA_RECT,
   OLM_EAST_ALCOVE,
   OLM_ENTRANCE_Y,
@@ -194,14 +193,6 @@ export class OlmSceneCompositor extends SceneCompositor {
     return cue.target.kind === 'tile' ? FLOOR_STYLE : undefined;
   }
 
-  /**
-   * Replaces Great Olm's invisible 5×5 clickbox dummy (`model 32709`, an 8-vertex 3.77×4.03-tile cube):
-   * - Head (`7554`) binds to its posed animated LOC body sub-model (`32523` of LOC `29881`) with
-   *   underground vertices excluded so its tall cube does not steal clicks from the hands.
-   * - Left and Right Claws (`7555` / `7553`) bind to full 5×5-tile boxes at their cache-scaled
-   *   heights (`155` / `96` OSRS units) with `useBoundingBox: true` so the entire 5×5 square above
-   *   each hand is clickable without diagonal-triangle spillover onto walkable tiles or Head.
-   */
   protected override getNpcHitTestEntries(): Array<{ actorId: string; hitTestData: NpcHitTestData }> {
     const entries = super.getNpcHitTestEntries();
     const state = this.currentOlmState;
@@ -392,23 +383,26 @@ export class OlmSceneCompositor extends SceneCompositor {
 
     if (is2D) {
       const toCoord = (p: { readonly x: number; readonly y: number }): Coordinate => [p.x, p.y];
+      // Every arena tile on the corridor row scorches at expiry, the active Shadow alcove included.
       const flameCorridorTiles: Coordinate[] = [];
-      for (const fw of state.flameWalls) {
-        for (let x = OLM_ARENA_RECT.minX; x <= OLM_ARENA_RECT.maxX; x++) {
-          if (isOlmMainFloorTile(x, fw.corridorY)) {
-            flameCorridorTiles.push([x, fw.corridorY]);
-          }
+      const flameWalls = state.flameWalls ?? [];
+      const arenaTiles = flameWalls.length > 0 ? buildOlmArenaConfig(state.side).walkableTiles : null;
+      for (const fw of flameWalls) {
+        for (let x = OLM_WEST_ALCOVE[0]; x <= OLM_EAST_ALCOVE[0]; x++) {
+          if (arenaTiles?.has(`${x},${fw.corridorY}`)) flameCorridorTiles.push([x, fw.corridorY]);
         }
       }
+      // Painted in this order (2D draws same-z commands in queue order): the Flame corridor's wide tint
+      // under the smaller hazards, so it never hides a burst, bolt, portal or crystal on its row.
       const hazardLayers = [
-        [state.acidPools.map(toCoord), OVERLAY_COLORS.acid, 'olm-acid', 0.006],
+        [(state.acidPools ?? []).map(toCoord), OVERLAY_COLORS.acid, 'olm-acid', 0.006],
+        [flameCorridorTiles, OVERLAY_COLORS.flame, 'olm-flame', 0.007],
         [state.crystalBursts.map(toCoord), OVERLAY_COLORS.crystal, 'olm-cburst', 0.008],
-        [state.crystalBombs.map(toCoord), OVERLAY_COLORS.bomb, 'olm-cbomb', 0.009],
+        [(state.crystalBombs ?? []).map(toCoord), OVERLAY_COLORS.bomb, 'olm-cbomb', 0.009],
         [state.lightningBolts.map(toCoord), OVERLAY_COLORS.lightning, 'olm-lightning', 0.01],
         [state.portals.map(toCoord), OVERLAY_COLORS.portal, 'olm-portal', 0.011],
         [state.fallingCrystals.map(toCoord), OVERLAY_COLORS.crystal, 'olm-fcrystal', 0.01],
         [state.lifeSiphons.map(toCoord), OVERLAY_COLORS.siphon, 'olm-siphon', 0.011],
-        [flameCorridorTiles, OVERLAY_COLORS.flame, 'olm-flame', 0.007],
       ] as const;
       for (const [tiles, color, meshKey, lift] of hazardLayers) {
         this.paintOverlayTiles(queue, projection, is2D, tiles, color.fill, color.hsl, meshKey, lift);

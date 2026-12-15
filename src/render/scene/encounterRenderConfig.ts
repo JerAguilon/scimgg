@@ -8,6 +8,7 @@ import type { LocRenderOptions } from '../environment/locRenderOptions';
 import type { SceneObjectLocData } from '../graphics/SceneObjectRenderer';
 import type { SceneObjectController } from '../graphics/sceneObjectTypes';
 import type { AnimPlayMode } from '../npc/animationTypes';
+import type { HeadBarType } from '../overlay/headBar';
 
 export interface NpcRenderConfig {
   actorId: string;
@@ -32,6 +33,11 @@ export interface EncounterNpcTypeRenderConfig {
   /** See {@link import('../npc/animationTypes').NpcAnimationSet.idlePlayMode}. */
   idlePlayMode?: AnimPlayMode;
   attackClips?: Record<string, number>;
+  /**
+   * `attackClips` keys that take the sequence slot whatever is playing, skipping the forced-priority check: a clip the
+   * game sets by clearing the NPC's animation first (e.g. a stun's pose), which nothing playing can refuse.
+   */
+  interruptClips?: readonly string[];
   deathSeqId?: number;
   /**
    * One-shot clip every instance plays from its snapshot `spawnTick`, then returns to its
@@ -86,6 +92,11 @@ export interface EncounterNpcTypeRenderConfig {
    * the posed model's top. For a model whose top is static scenery rather than the creature.
    */
   healthBarModelHeight?: number;
+  /**
+   * The head bar type the server gives this NPC, which sets its health bar's width (`headBar.ts`).
+   * Omit for type 0, which the captures show for players and most NPCs whatever their size.
+   */
+  headBarType?: HeadBarType;
 }
 
 export type EncounterSceneObjectControllerFactory = () => SceneObjectController<SimulationState, SceneObjectLocData>;
@@ -121,6 +132,11 @@ export interface EncounterRenderConfig {
    */
   arenaMapSquareOffsets?: MapSquareOffsets;
   /**
+   * The map level actors stand on (the descriptor's `mapLevel`): the actor height grid is this
+   * level's heights, and viewport loc picking reads this level's locs. Omitted: level 0.
+   */
+  arenaLevel?: number;
+  /**
    * Per-encounter loc-render filter, choosing how cache locs (walls, scenery,
    * pillars) around the playable area are clipped. Omit for self-contained
    * arena encounters where the playable area IS the scene (default: clip to
@@ -131,13 +147,29 @@ export interface EncounterRenderConfig {
    * according to the cache planes that belong in the scene.
    */
   locRender?: LocRenderOptions;
+  /**
+   * Cache LOCs that are the floor actors stand on, for an arena whose visible floor is scenery raised
+   * above the terrain (`topHeight` units above the LOC's tile). Actors, projectiles and graphics on a
+   * tile holding one stand on its top instead of the terrain or bridge surface under it. `onTile` limits an entry to
+   * the tiles it accepts (scene tile coordinates).
+   */
+  floorLocs?: readonly {
+    readonly locId: number;
+    readonly topHeight: number;
+    readonly onTile?: (x: number, y: number) => boolean;
+  }[];
+  /**
+   * Stand graphics aimed at a tile on the scene's surface, as projectiles are (a bridge's upper floor where there is
+   * one), rather than on the terrain. For an arena whose floor is partly bridge tiles.
+   */
+  groundGraphicsOnSurface?: boolean;
   createSceneObjectController?: EncounterSceneObjectControllerFactory;
 }
 
 /** An encounter's authored render config (`ENCOUNTER_RENDER_CONFIGS`): the map footprint is the core descriptor's alone. */
 export type AuthoredEncounterRenderConfig = Omit<
   EncounterRenderConfig,
-  'terrainMapSquare' | 'mapSquareOffsets' | 'arenaMapSquareOffsets'
+  'terrainMapSquare' | 'mapSquareOffsets' | 'arenaMapSquareOffsets' | 'arenaLevel'
 >;
 
 /**
@@ -165,6 +197,7 @@ export function getEncounterRenderConfig(encounterKind: string): EncounterRender
       terrainMapSquare: footprint.origin,
       mapSquareOffsets: footprint.sceneOffsets,
       arenaMapSquareOffsets: footprint.arenaOffsets,
+      ...(descriptor.mapLevel === undefined ? {} : { arenaLevel: descriptor.mapLevel }),
     };
   }
   RESOLVED_BY_KIND.set(encounterKind, resolved);

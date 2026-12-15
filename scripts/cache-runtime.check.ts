@@ -39,9 +39,17 @@ import { EQUIPMENT_PRESETS } from '../src/data/playerPresets';
 import { getAutocastableSpells } from '../src/data/spellCatalog';
 import { DEATH_CHARGE_SPELL, getSpellRuneRequirement } from '../src/data/spellRunes';
 import { getMeleeSweep, getWeaponCombatVisuals } from '../src/data/weaponCombatVisuals';
-import { DUKE_KIND, isRetiredEncounterKind, VARDORVIS_KIND } from '../src/encounters/catalog';
+import { DUKE_KIND, isRetiredEncounterKind, LEVIATHAN_KIND, VARDORVIS_KIND } from '../src/encounters/catalog';
 import { DUKE_BILE_POOL_LOC_ID } from '../src/encounters/duke/constants';
 import { ENRAGE_HP } from '../src/encounters/duke/controls';
+import {
+  hasOlmFlameWallRoom,
+  OLM_FLAME_WALL_MAX_CORRIDOR_Y,
+  OLM_FLAME_WALL_MIN_CORRIDOR_Y,
+} from '../src/encounters/greatOlm/constants';
+import { LEVIATHAN_START_PHASE_KEY } from '../src/encounters/leviathan/controls';
+import { PATHFINDER_ID } from '../src/encounters/leviathan/pathfinder';
+import { TORNADO_ID } from '../src/encounters/leviathan/tornado';
 import { LOBBY_BOSS_NPCS } from '../src/encounters/lobby/metadata';
 import { encounterControlsForKind, encounterEnablesIntro, resolveEncounterEntry } from '../src/encounters/modules';
 import { encounterDefaultCamera, encounterPresentationModuleForKind } from '../src/encounters/presentationModules';
@@ -49,6 +57,7 @@ import { ALL_ENCOUNTER_KINDS, encounterRegistry } from '../src/encounters/regist
 import { createSimulationEngineForNewRun } from '../src/encounters/simulationEngineFactory';
 import { COLOSSEUM_SPOTANIMS } from '../src/npcs/colosseum/constants';
 import { DUKE_NPC_ID, WARDEN_ID } from '../src/npcs/duke/duke';
+import { OLM_CRYSTAL_BOMB_LOC_ID } from '../src/npcs/olm/constants';
 import type { AnimationSequence } from '../src/render/core/animation';
 import type { RenderQueue } from '../src/render/core/commands';
 import { sharedModelTextureIndex } from '../src/render/core/modelTextures';
@@ -127,7 +136,11 @@ const ENCOUNTER_DYNAMIC_COVERAGE: Readonly<Record<string, readonly string[]>> = 
     'sol modifier quartet seer',
   ],
   zulrah: fightAndDeath('zulrah'),
+  // The fight from the opening, then a run started at the enrage for the tornado and the pathfinder.
+  [LEVIATHAN_KIND]: [...fightAndDeath(LEVIATHAN_KIND), 'leviathan enrage start'],
   great_olm: [...fightAndDeath('great_olm'), 'great_olm commands'],
+  // The respawn preset: Graardor appears after the lead-in and the sergeants attack within the fight.
+  bandos: fightAndDeath('bandos'),
 };
 
 const recorder = new ArchiveReadRecorder();
@@ -431,6 +444,7 @@ it('serves every archive the production runtime reads from the trimmed cache', a
 
     await runEncounterStartups();
     await runDuke();
+    await runLeviathanEnrage();
     await runItemActions();
     await runEquipment();
     await runGroundItems();
@@ -1246,6 +1260,8 @@ interface CommandCase {
   /** What the command must visibly produce. */
   readonly outcome: string;
   readonly produced: (session: EncounterSession, countBefore: (archetype: string) => number) => boolean;
+  /** A state the command needs before it is queued, checked so a shifted run fails here rather than as a missing outcome. */
+  readonly requires?: { readonly met: (session: EncounterSession) => boolean; readonly evidence: string };
 }
 
 const archetypeAdded =
@@ -1323,6 +1339,17 @@ const ENCOUNTER_COMMANDS: Readonly<Record<string, readonly CommandCase[]>> = {
         return isGreatOlmSnapshot(snap) && snap.state.lightningBolts.length > 0;
       },
     },
+    // Before the portal, the one command that moves the player: on a row outside the corridor range the
+    // wall is a Flame Skip and spawns nothing.
+    {
+      command: { encounter: 'great_olm', type: 'trigger-flame-wall' },
+      outcome: 'flame wall fire NPCs spawned',
+      produced: archetypeAdded('olm_fire_wall'),
+      requires: {
+        met: (session) => hasOlmFlameWallRoom(session.engine.getState().playerPosition),
+        evidence: `player on rows ${OLM_FLAME_WALL_MIN_CORRIDOR_Y}-${OLM_FLAME_WALL_MAX_CORRIDOR_Y}, where a Flame Wall fits`,
+      },
+    },
     {
       command: { encounter: 'great_olm', type: 'trigger-portal' },
       outcome: 'teleport portal spawned',
@@ -1341,20 +1368,22 @@ const ENCOUNTER_COMMANDS: Readonly<Record<string, readonly CommandCase[]>> = {
       outcome: 'acid pool spawned',
       produced: (session) => {
         const snap = session.engine.getEncounterSnapshot();
-        return isGreatOlmSnapshot(snap) && snap.state.acidPools.length > 0;
+        return isGreatOlmSnapshot(snap) && (snap.state.acidPools?.length ?? 0) > 0;
       },
     },
     {
-      command: { encounter: 'great_olm', type: 'trigger-flame-wall' },
-      outcome: 'flame wall fire NPCs spawned',
-      produced: archetypeAdded('olm_fire_wall'),
-    },
-    {
       command: { encounter: 'great_olm', type: 'trigger-crystal-bomb' },
-      outcome: 'crystal bomb spawned',
+      outcome: 'crystal bomb landed and its LOC drawn',
       produced: (session) => {
         const snap = session.engine.getEncounterSnapshot();
-        return isGreatOlmSnapshot(snap) && snap.state.crystalBombs.length > 0;
+        return (
+          isGreatOlmSnapshot(snap) &&
+          (snap.state.crystalBombs ?? []).length > 0 &&
+          (session.lastQueue?.commands ?? []).some(
+            (command) =>
+              command.kind === 'mesh3d' && command.meshId.startsWith(`scene-object-loc:${OLM_CRYSTAL_BOMB_LOC_ID}:`),
+          )
+        );
       },
     },
     {
@@ -1379,6 +1408,8 @@ const ENCOUNTER_COMMANDS: Readonly<Record<string, readonly CommandCase[]>> = {
 /** Natural mechanics switched off while commands run, so each outcome is the command's own. */
 const QUIET_FOR_COMMANDS: Readonly<Record<string, Partial<MechanicsConfig>>> = {
   yama_p3: { fireballs: false, voidFlares: false },
+  // The debug triggers ignore it; Olm's own specials and elemental casts (a Crystal Bomb among them) stop.
+  great_olm: { olmSpecials: false },
 };
 
 /** The retired kind whose entry an encounter's dynamics start from: the Inferno's boss is on Zuk's wave. */
@@ -1411,8 +1442,9 @@ async function runEncounterDynamics(): Promise<void> {
     if (commands) {
       await runner.run('encounter dynamics', `${kind} commands`, (scenario) => {
         engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), ...QUIET_FOR_COMMANDS[kind] });
-        for (const { command, outcome, produced } of commands) {
+        for (const { command, outcome, produced, requires } of commands) {
           scenario.require(livingBoss(engine), `${command.type} on a live boss`);
+          if (requires) scenario.require(requires.met(session), `${command.type}: ${requires.evidence}`);
           const counts = new Map<string, number>();
           for (const npc of engine.getState().npcs) counts.set(npc.archetypeId, (counts.get(npc.archetypeId) ?? 0) + 1);
           const before = (archetype: string) => counts.get(archetype) ?? 0;
@@ -1474,6 +1506,24 @@ async function runDuke(): Promise<void> {
       scenario.require(engine.getState().encounterOutcome.phase === 'victory', 'the fight resolved after Duke died');
     } finally {
       scene.dispose?.();
+    }
+  });
+}
+
+/** A run started at the Leviathan's enrage: its tornado, its pathfinder and the enraged orbs. */
+async function runLeviathanEnrage(): Promise<void> {
+  await runner.run('encounter dynamics', 'leviathan enrage start', async (scenario) => {
+    const session = await openArmed(LEVIATHAN_KIND, {
+      mechanics: { ...fightMechanicsFor(LEVIATHAN_KIND), [LEVIATHAN_START_PHASE_KEY]: 'enrage' },
+    });
+    try {
+      const npcAttacks = fightFor(session, 30);
+      const ids = new Set(session.engine.getState().npcs.map((npc) => npc.id));
+      scenario.require(ids.has(TORNADO_ID), 'the tornado is up');
+      scenario.require(ids.has(PATHFINDER_ID), 'the pathfinder is up');
+      scenario.require(npcAttacks > 0, `${npcAttacks} enraged attacks or hits on the player over 30 ticks`);
+    } finally {
+      session.scene.dispose?.();
     }
   });
 }

@@ -84,6 +84,7 @@ import { getPresetsForEncounter } from './data/tilePackPresets';
 import { canonicalEncounterKind } from './encounters/catalog';
 import { INFERNO_KIND } from './encounters/inferno/constants';
 import { infernoSetupQuery } from './encounters/inferno/setupLink';
+import { leviathanMarkers } from './encounters/leviathan/markers';
 import { encounterControlsForKind } from './encounters/modules';
 import { EncounterRunPrompt, encounterModifierPresentation } from './encounters/practiceChrome';
 import { encounterRegistry } from './encounters/registry';
@@ -437,6 +438,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     infernoAdditions,
     colosseumAdditionsEnabled,
     colosseumAdditions,
+    leviathanAdditionsEnabled,
+    leviathanAdditions,
     vardorvisAdditionsEnabled,
     vardorvisAdditions,
     touchLongPressMs,
@@ -702,6 +705,14 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
         : null,
     [activeInfernoAdditions, activeColosseumAdditions],
   );
+  const activeLeviathanAdditions = encounterPluginOptions(
+    'leviathanAdditions',
+    settledEncounterKind,
+    leviathanAdditionsEnabled,
+    leviathanAdditions,
+  );
+  // Drawn beside the player's own NPC Highlights by the same rule as an encounter's declared outlines (`sceneNpcHighlights`).
+  const pluginNpcHighlights = useMemo(() => leviathanMarkers(activeLeviathanAdditions), [activeLeviathanAdditions]);
   // The same object while the choice holds (vardorvisDisplayEdits).
   const displayEdits = vardorvisDisplayEdits(
     encounterPluginOptions('vardorvisAdditions', settledEncounterKind, vardorvisAdditionsEnabled, vardorvisAdditions),
@@ -1822,7 +1833,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
   // Spell armed for a manual cast, awaiting a target click. Client-side state in
   // OSRS too: nothing reaches the server until a target is picked.
   const [armedSpell, setArmedSpell] = useState<string | null>(null);
-  const { handleTileClick, handleTakeGroundItem, armSpell, introFadeFading } = useViewportInteraction({
+  const viewportInteraction = useViewportInteraction({
     // Watch's clock runs by itself, so a click never steps it by hand; Solo follows the player's setting.
     autoAdvance: clockAutoAdvances,
     graphicsHeld,
@@ -1848,6 +1859,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     presentationAttempt,
     getPresentationAttempt,
   });
+  const { handleTileClick, handleTakeGroundItem, handleLocInteraction, armSpell, introFadeFading } =
+    viewportInteraction;
   const simulationStateRef = useRef(simulationState);
   simulationStateRef.current = simulationState;
 
@@ -3129,6 +3142,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             handleUseItem,
                             handleDropItem,
                             handleTakeGroundItem,
+                            handleLocInteraction,
                             instantInventoryResetToken,
                             inputPresentation,
                             prayerPresentation,
@@ -3136,6 +3150,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             loaders,
                             mapLocs,
                             npcHighlightState,
+                            pluginNpcHighlights,
                             removeMarker: markerEdits.removeMarker,
                             replay: effectiveReplay,
                             onReplayViewportStateGetterChange: handleReplayViewportStateGetterChange,
@@ -3696,6 +3711,10 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             onColosseumAdditionsToggle={() => updateSetting('colosseumAdditionsEnabled', !colosseumAdditionsEnabled)}
             colosseumAdditions={colosseumAdditions}
             onColosseumAdditionsChange={(options) => updateSetting('colosseumAdditions', options)}
+            leviathanAdditionsEnabled={leviathanAdditionsEnabled}
+            onLeviathanAdditionsToggle={() => updateSetting('leviathanAdditionsEnabled', !leviathanAdditionsEnabled)}
+            leviathanAdditions={leviathanAdditions}
+            onLeviathanAdditionsChange={(options) => updateSetting('leviathanAdditions', options)}
             vardorvisAdditionsEnabled={vardorvisAdditionsEnabled}
             onVardorvisAdditionsToggle={() => updateSetting('vardorvisAdditionsEnabled', !vardorvisAdditionsEnabled)}
             vardorvisAdditions={vardorvisAdditions}

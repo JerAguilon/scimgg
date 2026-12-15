@@ -537,6 +537,14 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // Twinflame staff (docs/research/twinflame-staff.md): double cast, bonuses, weakness autocast and
   // 6-tick casts in `twinflame.ts`, its second spell and doubled cast sound observed in game.
   30634: [STANDARD_AUTOCASTS_NOT_ENFORCED],
+  // Webweaver bow (docs/research/webweaver-bow.md): Swarm observed in game (community encounter
+  // recordings), 7 specs; its ordinary shot never was. Its arrow is the cache's, by gameval name.
+  27655: [
+    'Revenant ether not tracked; always charged.',
+    'Wilderness passive not modeled.',
+    'Ordinary shot not observed; arrow and launch graphic assumed from cache names (WILD_CAVE_BOW_ARROW_*02).',
+    'Ordinary shot animation and sound assumed.',
+  ],
   // The Fractured Archive's weapons (docs/research/fractured-archive-weapons.md): rules from their
   // wiki pages, clips and graphics by RuneLite gameval name, and every swing, graphic, projectile and
   // sound listed beside the code observed in game (community encounter recordings).
@@ -548,14 +556,17 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
     'Smash seen twice; sounds from two swings.',
   ],
   // Zorya's tome: the cast, Zorya's flow and its buffed 2-tick casts in `zoryasFlow.ts`.
-  34725: [
-    CHARGES_NOT_TRACKED,
-    IMPACT_GRAPHICS_NOT_SHOWN,
-    'Special sound from one observation.',
-  ],
+  34725: [CHARGES_NOT_TRACKED, IMPACT_GRAPHICS_NOT_SHOWN, 'Special sound from one observation.'],
   // Ascension crossbows: alternating right and left shots in `ascensionCrossbows.ts`, the halved
   // diamond bolt effect in `playerAttackProfileSelection.ts`.
   34681: ['Onyx bolt effect not modeled.', 'Only diamond bolts (e) observed; other bolt graphics by name.'],
+  // Blue Moon spear (docs/research/blue-moon-spear.md): Bladed Staff styles and Break Shackles from the
+  // wiki (`playerAttackProfileSelection.ts`, `registry.ts`). Break Shackles (clip, target graphic,
+  // sound, hit timing), and so Fend's clip and sound, and the wield sound are captured (capture
+  // yama-bluemoonspear-full-session-packet-data.txt, ticks 193-888); its poses and block are observed in
+  // game (community encounter recordings). Accepted without the Frostweaver set effect, whose inputs
+  // (Bind spells, Grasp binds) the simulator lacks, and with Jab and Swipe assumed.
+  28988: ['Frostweaver set effect not simulated.', 'Jab and Swipe not observed; animations and sounds assumed.'],
 };
 
 const SPECIAL_NOT_IMPLEMENTED = 'Special attack not implemented.';

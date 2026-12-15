@@ -22,6 +22,7 @@ import { NpcVisualTracker } from '../../core/interpolation';
 import { sharedModelTextureIndex } from '../../core/modelTextures';
 import { ReplayDeferredPrimaryIndex } from '../../core/replayDeferredPrimaryIndex';
 import { ReplayPrimaryIndex } from '../../core/replayPrimaryIndex';
+import { getLocCenterHeight } from '../../shared/renderUtils';
 import { type AnimClipRef, CLIENT_TICK_MS, type FrameClipRef } from '../animationTypes';
 import { NpcAnimationController, npcPrimarySpec } from '../NpcAnimationController';
 import {
@@ -1268,7 +1269,6 @@ describe('NpcInstanceManager posed overlay geometry', () => {
     expect(manager.getNpcOverlayHeights('healer')).toEqual({
       hitsplatHeight: 113 / 256,
       healthBarHeight: 1,
-      healthBarWidth: 40,
       baseHeight: 0,
     });
     expect(manager.getNpcOverlayHeights('sibling')?.hitsplatHeight).toBe(200 / 256);
@@ -1282,7 +1282,6 @@ describe('NpcInstanceManager posed overlay geometry', () => {
     expect(manager.getNpcOverlayHeights('healer')).toEqual({
       hitsplatHeight: 1,
       healthBarHeight: 271 / 128,
-      healthBarWidth: 40,
       baseHeight: 2.5,
     });
   });
@@ -1296,7 +1295,6 @@ describe('NpcInstanceManager posed overlay geometry', () => {
     expect(manager.getNpcOverlayHeights('healer')).toEqual({
       hitsplatHeight: 900 / 256,
       healthBarHeight: 215 / 128,
-      healthBarWidth: 40,
       baseHeight: 0,
     });
   });
@@ -1573,6 +1571,25 @@ describe('NpcInstanceManager NPC model lift', () => {
 
   it('treats an NPC with no animation controller as unlifted', () => {
     expect(npcModelLiftFromAnimationHeightOffset(undefined)).toBe(0);
+  });
+});
+
+describe('NpcInstanceManager ground height', () => {
+  it("stands a multi-tile NPC on the ground under its centre, not on its footprint's corner average", () => {
+    const manager = new NpcInstanceManager();
+    // Ground that falls with the square of x (heights grow downward), so the two samplings differ.
+    const heights = Array.from({ length: 8 }, (_, x) => new Int32Array(8).fill(64 * x * x));
+    manager.setTerrainHeights(heights);
+    const matrix = new Float32Array(16);
+    manager['computeModelMatrixInto'](matrix, [1, 1], 3, 0);
+    // Its centre (2.5, 2.5) lies between x 2 (256) and x 3 (576): 416. The footprint's corners, x 1 and 4, average 544.
+    expect(matrix[12]).toBe(2.5);
+    expect(matrix[13]).toBe(2.5);
+    expect(matrix[14]).toBeCloseTo(-416 / 128);
+    expect(getLocCenterHeight(heights, 1, 1, 3, 3)).toBeCloseTo(-544 / 128);
+    // A one-tile NPC stands where either sampling puts it: its centre is its corners' average.
+    manager['computeModelMatrixInto'](matrix, [2, 2], 1, 0);
+    expect(matrix[14]).toBeCloseTo(getLocCenterHeight(heights, 2, 2, 1, 1));
   });
 });
 

@@ -32,7 +32,7 @@ import { subscribeWatchInputGate, WATCH_INPUT_GATED_ATTR } from '../../tutorial/
 import type { EntityHiderOptions } from '../../types/entityHider';
 import type { LineMarker } from '../../types/lineMarkers';
 import { DEFAULT_LINE_MARKER_WIDTH } from '../../types/lineMarkers';
-import type { NpcHighlightEntry } from '../../types/npcHighlight';
+import type { SceneNpcHighlight } from '../../types/npcHighlight';
 import type { PillarAdditionsPlugins } from '../../types/pillarAdditions';
 import type { PlayerConfig } from '../../types/player';
 import type { SceneDisplayEdits } from '../../types/sceneDisplayEdits';
@@ -89,7 +89,7 @@ import {
 import { replayViewportStateToOrbitCameraState } from '../projections/replayViewportMapper';
 import type { RenderContext, SceneBuilderLike, TextureIndexMapper } from '../scene/types';
 import { didOrbitCameraStateChange } from './cameraChangeDetection';
-import { HITSPLAT_SPRITE_BY_TYPE } from './hitsplatSprites';
+import { HITSPLAT_SPRITE_BY_TYPE, HITSPLAT_TEXT_OFFSET_Y_BY_TYPE } from './hitsplatSprites';
 import { canvasPointToClient, type WorldToClient } from './worldToClient';
 
 // Camera follow constants. Unsourced and unmeasured — chosen to look right here.
@@ -231,7 +231,7 @@ interface RenderViewport3DProps {
   tileMarkers?: TileMarker[];
   tileIndicatorConfig?: TileIndicatorConfig;
   showNpcHighlights?: boolean;
-  npcHighlights?: NpcHighlightEntry[];
+  npcHighlights?: SceneNpcHighlight[];
   showTileMarkerLabels?: boolean;
   tileMarkerWidth?: number;
   showLineMarkers?: boolean;
@@ -1004,6 +1004,10 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         .then(() => {
           if (cancelled || sceneLoadVersionRef.current !== loadVersion) return;
           log.info('Renderer', 'Locs loaded successfully');
+          // Floor LOCs (`EncounterRenderConfig.floorLocs`) lift the height grid once the locs load: pick tiles on it.
+          if (sceneBuilder.isTerrainLoaded()) {
+            projection3DRef.current.setTerrainHeights(sceneBuilder.getTerrainHeights?.() ?? null);
+          }
           tryFireSceneReadyRef.current();
         })
         .catch((error: Error) => {
@@ -1425,10 +1429,6 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         img.src = spritePath;
         img.setAttribute('data-sprite', spritePath);
       }
-      if (img) {
-        const filter = h.type === 'venom' ? 'brightness(0.55) saturate(1.15)' : 'none';
-        if (img.style.filter !== filter) img.style.filter = filter;
-      }
 
       // width/height DO affect layout, so they are written only when they change;
       // for a given hitsplat type they are constant, and an unconditional rewrite
@@ -1444,6 +1444,8 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         if (text.textContent !== amount) text.textContent = amount;
         const fontSize = `${h.fontSize}px`;
         if (text.style.fontSize !== fontSize) text.style.fontSize = fontSize;
+        const top = `${HITSPLAT_TEXT_OFFSET_Y_BY_TYPE[h.type]}px`;
+        if (text.style.top !== top) text.style.top = top;
       }
 
       // translate3d instead of left/top: transforms are composited and do not
@@ -1591,7 +1593,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       // Fixed child order (bg, fg-clip > fg), so index access replaces three
       // per-bar selector queries on every frame.
       const bgImg = wrapper.children[0] as HTMLImageElement | undefined;
-      const bgUrl = `/assets/ui/healthbar/default_back_${barW}px.png`;
+      const bgUrl = bar.backUrl;
       // Compared through a data attribute, not `img.src`: the getter returns the
       // resolved absolute URL, so comparing it against this relative path would
       // never match and would re-assign `src` on every bar on every frame.
@@ -1603,7 +1605,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       const fgClip = wrapper.children[1] as HTMLDivElement | undefined;
       const fgImg = fgClip?.children[0] as HTMLImageElement | undefined;
       if (fgClip && fgImg) {
-        const fgUrl = `/assets/ui/healthbar/default_front_${barW}px.png`;
+        const fgUrl = bar.frontUrl;
         if (fgImg.getAttribute('data-src') !== fgUrl) {
           fgImg.src = fgUrl;
           fgImg.setAttribute('data-src', fgUrl);
@@ -1918,7 +1920,11 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         tracker.enqueueTickMovement(currentState.currentTick, movementPath, currentState.playerIsRunning);
         // A forced move glides through the rest of its tick instead of snapping.
         if (currentState.playerForcedMove)
-          tracker.startForcedMove(currentState.playerForcedMove.to, (1 - tickProgress) * OSRS_TICK_MS);
+          tracker.startForcedMove(
+            currentState.playerForcedMove.to,
+            (1 - tickProgress) * OSRS_TICK_MS,
+            currentState.playerForcedMove.stumble,
+          );
         teleported = tracker.snapToUnwalkedPlacement(currentState.playerPosition, currentState.playerFacingAngle);
         if (movementPath.length === 0) {
           tracker.setTargetAngle(currentState.playerFacingAngle);
@@ -1944,6 +1950,7 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
           replayPresentation.playerVisual.position,
           forcedMove.to,
           (1 - replayPresentation.tickProgress) * OSRS_TICK_MS,
+          forcedMove.stumble,
         );
       }
       const playerVisual = replayPresentation
@@ -2356,7 +2363,9 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
         } else {
           const tile = projection3DRef.current.screenToTile({ x, y });
           if (tile) {
-            const clickType = leftClickTypeRef.current;
+            // `onVoidClick` picked afresh and found nothing to act on, so this click walks. The hover's colour can be a
+            // frame old: a fast flick past a boss would otherwise mark the walk as an attack.
+            const clickType = onVoidClickProp ? 'yellow' : leftClickTypeRef.current;
             onReplayCursorClickRef.current?.(e.clientX, e.clientY, clickType, e.timeStamp);
             onTileClick([tile.x, tile.y], e.ctrlKey);
             triggerClickAnim(e.clientX, e.clientY, clickType);
