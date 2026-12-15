@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { isGreatOlmSnapshot } from '../../../core/encounters/snapshot';
 import { SimulationEngine } from '../../../core/SimulationEngine';
-import { createOlmTestObjTypeLoader } from '../../../encounters/greatOlm/__tests__/olmTestHelpers';
+import {
+  createOlmTestObjTypeLoader,
+  restoreArenaGlobalsAfterEach,
+} from '../../../encounters/greatOlm/__tests__/olmTestHelpers';
 import { OLM_NPC_SPAWNS, OLM_WALL_LOC_PLACEMENTS } from '../../../encounters/greatOlm/constants';
 import { OLM_SIDE_KEY, OLM_START_PHASE_KEY } from '../../../encounters/greatOlm/controls';
 import { GreatOlmEncounter } from '../../../encounters/greatOlm/GreatOlmEncounter';
@@ -14,6 +17,8 @@ import {
   OLM_LEFT_CLAW_ACTOR_ID,
   OLM_LEFT_CLAW_EMPTY_LOC_ID,
   OLM_LEFT_CLAW_NPC_ID,
+  OLM_LEFT_CLAW_REGEN_ACTOR_ID,
+  OLM_LEFT_CLAW_REGEN_NPC_ID,
   OLM_RIGHT_CLAW_ACTIVE_LOC_ID,
   OLM_RIGHT_CLAW_ACTOR_ID,
   OLM_RIGHT_CLAW_EMPTY_LOC_ID,
@@ -43,6 +48,8 @@ import { getEncounterRenderConfig } from '../encounterRenderConfig';
 import { type NpcActorResolver, pickNpcsAtScreen } from '../npcPick';
 import { OlmSceneCompositor } from '../OlmSceneCompositor';
 import type { NpcHitTestData, RenderContext, SceneOptions } from '../types';
+
+restoreArenaGlobalsAfterEach();
 
 const DUMMY_PROJECTION: Projection2D = {
   tileToScreen: ({ x, y }) => ({ x: x * 10, y: y * 10 }),
@@ -996,6 +1003,34 @@ describe('OlmSceneCompositor stale cues', () => {
     compositor.dispose();
   });
 
+  it.each([
+    ['east', [28, 40], [27, 40], 1],
+    ['west', [37, 48], [38, 48], 1],
+    ['east', [37, 48], [38, 48], 0],
+    ['west', [28, 40], [27, 40], 0],
+  ] as const)('on the %s side, from %j, paints the alcove %j on the 2D Flame corridor %i times: only the active Shadow alcove', (side, stand, alcove, painted) => {
+    const engine = new SimulationEngine({
+      encounter: new GreatOlmEncounter(456),
+      startPos: [...stand],
+      mechanics: { infiniteHealth: true, olmAttacks: false, olmSide: side, olmStartPhase: '1' },
+    });
+    engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
+    engine.advanceTick([...stand]);
+    const state = engine.getState();
+    if (!isGreatOlmSnapshot(state.encounter)) throw new Error('not a Great Olm snapshot');
+    expect(state.encounter.state.flameWalls).toEqual([{ corridorY: stand[1] }]);
+    const compositor = new OlmSceneCompositor();
+    const queue = createQueue();
+    compositor['renderEncounterDebugOverlays'](queue, DUMMY_PROJECTION, state, 0, true, {});
+    const at = ([x, y]: readonly [number, number]) =>
+      queue.commands.filter(
+        (cmd) => cmd.kind === 'poly2d' && cmd.points[0]?.x === x * 10 && cmd.points[0]?.y === y * 10,
+      );
+    expect(at(stand)).toHaveLength(1);
+    expect(at(alcove)).toHaveLength(painted);
+    compositor.dispose();
+  });
+
   it('paints the 2D Flame corridor under a crystal burst on the same tile', () => {
     const engine = new SimulationEngine({
       encounter: new GreatOlmEncounter(456),
@@ -1047,5 +1082,61 @@ describe('OlmSceneCompositor stale cues', () => {
       0.24, 0.34,
     ]);
     compositor.dispose();
+  });
+});
+
+// Head bar types come from the render config by NPC type, not from loaded models: the 2D view syncs
+// no NPC instances, and a 3D scene can lack a model.
+describe('OlmSceneCompositor head bars', () => {
+  it.each([
+    '2d',
+    '3d',
+  ] as const)("draws the head's type 20 bar and a downed claw's gradual type 8 timer in %s without models", (renderMode) => {
+    const engine = new SimulationEngine({
+      encounter: new GreatOlmEncounter(1),
+      mechanics: { olmSide: 'east', olmStartPhase: '3', olmAttacks: false },
+    });
+    const state = engine.getState();
+    const timer = {
+      ...state.npcs.find((npc) => npc.id === OLM_HEAD_ACTOR_ID)!,
+      id: OLM_LEFT_CLAW_REGEN_ACTOR_ID,
+      npcTypeId: OLM_LEFT_CLAW_REGEN_NPC_ID,
+      alwaysShowHealthBar: true,
+      healthBarVitals: { hp: 15, maxHp: 30 },
+      history: new Map(),
+    };
+    const compositor = new OlmSceneCompositor();
+    compositor.setEncounterRenderConfig(getEncounterRenderConfig('great_olm'));
+    try {
+      const queue = compositor.build(
+        {
+          ...makeRenderContext({ ...state, npcs: [...state.npcs, timer] }, state.currentTick + 0.5),
+          options: { ...BASE_OPTIONS, renderMode },
+          events: [
+            {
+              type: 'hitsplat_spawned',
+              eventId: 1,
+              tick: state.currentTick,
+              targetId: OLM_HEAD_ACTOR_ID,
+              amount: 10,
+              hitsplatType: 'damage',
+            },
+          ],
+        },
+        DUMMY_PROJECTION,
+        { width: 800, height: 600, dpr: 1 },
+      );
+
+      const bars = new Map(queue.healthBars?.map((bar) => [bar.key, bar]));
+      expect(bars.get(`npc-healthbar-${OLM_HEAD_ACTOR_ID}`)).toMatchObject({
+        width: 120,
+        frontUrl: '/assets/ui/healthbar/default_front_120px.png',
+      });
+      const claw = bars.get(`npc-healthbar-${OLM_LEFT_CLAW_REGEN_ACTOR_ID}`);
+      expect(claw).toMatchObject({ width: 100, height: 5, frontUrl: '/assets/ui/headbar-olm-timer-front.png' });
+      expect(claw?.ratio).toBeCloseTo(15.5 / 30, 9);
+    } finally {
+      compositor.dispose();
+    }
   });
 });

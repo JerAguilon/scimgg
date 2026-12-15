@@ -46,7 +46,7 @@ import type { TickEvents } from '../../core/events/TickEvents';
 import type { AttackKind } from '../../core/events/types';
 import { NpcDefinitionCollection } from '../../core/npcs';
 import { mulberry32 } from '../../core/rng';
-import { withStatCurrent } from '../../core/statLevels';
+import { drainStat, withStatCurrent } from '../../core/statLevels';
 import {
   createOlmClawRegenActor,
   createOlmFireWallActor,
@@ -77,6 +77,7 @@ import {
   buildOlmArenaConfig,
   canSpawnOlmFlameWallAt,
   GREAT_OLM_KIND,
+  hasOlmFlameWallRoom,
   isInOlmFov,
   isOlmElement,
   isOlmMainFloorTile,
@@ -303,10 +304,10 @@ const OLM_LIFE_SIPHON_RESOLVE_TICKS = 8;
  * delayed-action timing the simulator keeps (great-olm-policy.md).
  */
 const OLM_CRYSTAL_BOMB_DETONATE_TICKS = 11;
-/** Bombs per cast at raid scale 1, the scale the simulator implements (open question 33). */
+/** Bombs per cast at raid scale 1, the scale the simulator implements (open question 34). */
 const OLM_CRYSTAL_BOMB_COUNT = 1;
 const OLM_CRYSTAL_BOMB_COUNT_EMPOWERED = 2;
-/** `15 * (4 - d)` typeless within 3 tiles of a bomb; the 60 on its own tile is extrapolated (open question 33). */
+/** `15 * (4 - d)` typeless within 3 tiles of a bomb; the 60 on its own tile is extrapolated (open question 34). */
 const OLM_CRYSTAL_BOMB_DAMAGE_PER_RING = 15;
 const OLM_CRYSTAL_BOMB_RADIUS = 3;
 /** The detonation graphic `40` stands 40 above the floor (RSProx). */
@@ -317,7 +318,7 @@ const OLM_TARGETED_CRYSTAL_FIRST_DROP_TICKS = 2;
 const OLM_TARGETED_CRYSTAL_INTERVAL_TICKS = 2;
 /** A targeted crystal (`1352`, 60 cycles) shatters 2 ticks after its launch. */
 const OLM_TARGETED_CRYSTAL_LAND_TICKS = 2;
-/** A targeted crystal hits its own tile only, for 10–20 typeless (open question 33). */
+/** A targeted crystal hits its own tile only, for 10–20 typeless (open question 34). */
 const OLM_TARGETED_CRYSTAL_MIN_DAMAGE = 10;
 const OLM_TARGETED_CRYSTAL_MAX_DAMAGE = 20;
 /** The targeted crystal's shatter `1353` stands 10 above the floor (RSProx). */
@@ -427,6 +428,8 @@ interface PendingHazardDamage {
   readonly tick: number;
   readonly damage: number;
   readonly source: 'OlmPrayerSphere' | 'OlmPortal' | 'OlmDeepBurn';
+  /** See {@link EnvironmentalDamage.hpAtCalculation}: set for a hit committed when it was queued. */
+  readonly hpAtCalculation?: number;
 }
 
 /** An acid pool (LOC `30032`), gone on `expireTick`. */
@@ -505,7 +508,7 @@ interface FlameWallFire {
 /**
  * A Flame Wall cast on `castTick`: its 20 tiles (`x = 28..37` on `corridorY ± 1`) block from cast + 2
  * (`blocked`), carry a Fire each from cast + 4 (`spawned`) and expire at cast + 11. A tile whose Fire
- * was doused or killed (`openTiles`) stops blocking.
+ * was doused or is otherwise gone (`openTiles`) stops blocking.
  */
 interface FlameWallState {
   readonly corridorY: number;
@@ -1369,7 +1372,8 @@ export class GreatOlmEncounter implements Encounter {
         ctx.tickEvents.emit({ type: OLM_LIFE_SIPHON_HIT_EVENT, position: [...OLM_NPC_SPAWNS[this.side].head] });
       }
     }
-    if (this.isComplete || !player) return [];
+    // A player killed earlier this tick is burned no more.
+    if (this.isComplete || !player?.alive) return [];
     const visuals = createVisualBatch();
     this.stepDeepBurn(ctx, player, visuals);
     emitEncounterVisual(ctx.tickEvents, visuals);
@@ -1438,8 +1442,8 @@ export class GreatOlmEncounter implements Encounter {
         return { gameEvents: [] };
       }
       case 'trigger-flame-wall': {
-        // On a Flame Skip row it does nothing, as a real cast does; like the other triggers it sends no
-        // message of its own (great-olm-policy.md, Flame Wall).
+        // On an edge row (`y <= 35` or `y >= 51`) it does nothing, as a real cast does; ignores head
+        // facing so the trigger works with `Olm Attacks` off (great-olm-policy.md, Flame Wall).
         if (head) {
           this.startFlameWall(ctx.playerPos, ctx.tick, visuals);
         }
@@ -1748,8 +1752,9 @@ export class GreatOlmEncounter implements Encounter {
    * One head attack: the 1/5 style roll, then `chooseHeadAttack` (great-olm-facts-spec.md). A chosen
    * elemental attack or Life Siphon starts its cooldowns; with Specials & Elements off a standard auto
    * fires in its place, so every roll and the Prayer Sphere rate stay as with it on (great-olm-policy.md,
-   * Practice Controls). A Flame Wall chosen where it has no room (a Flame Skip) still counts as the
-   * attack but starts no cooldown and fires nothing, or the auto with specials off.
+   * Practice Controls). A Flame Wall chosen where it cannot be cast (a Flame Skip: no room for both
+   * walls, or a wall row outside the head's FOV) still counts as the attack but starts no cooldown and
+   * fires nothing, or the auto with specials off.
    */
   private performHeadAttack(
     head: NpcActor,
@@ -1773,7 +1778,11 @@ export class GreatOlmEncounter implements Encounter {
     switch (choice.kind) {
       case 'elemental':
       case 'lifeSiphon':
-        if (choice.kind === 'elemental' && choice.id === 'flameWall' && !canSpawnOlmFlameWallAt(ctx.playerPos)) {
+        if (
+          choice.kind === 'elemental' &&
+          choice.id === 'flameWall' &&
+          !canSpawnOlmFlameWallAt(ctx.playerPos, this.headDirection, this.side)
+        ) {
           if (mechanics.olmSpecials === false) this.fireStandardAutoAttack(head, player, ctx, visuals, autoStyle);
           return;
         }
@@ -2073,12 +2082,12 @@ export class GreatOlmEncounter implements Encounter {
   /**
    * Flame Wall: walls on the rows either side of the target's start-of-tick row, with no chat line: two
    * `1347` from the mouth to the far wall's tile on each wall row, then a `1348` from there to each of
-   * the row's other 9 tiles (RSProx: every cast sends all 18). On a row with no room for both walls (a
-   * Flame Skip, {@link canSpawnOlmFlameWallAt}) it sends nothing; a real cast never gets here then
-   * ({@link performHeadAttack}), but the debug trigger does.
+   * the row's other 9 tiles (RSProx: every cast sends all 18). On an edge row with no floor room for
+   * both walls ({@link hasOlmFlameWallRoom}) it sends nothing; a real cast also requires both wall rows
+   * inside the head's current FOV ({@link canSpawnOlmFlameWallAt} in {@link performHeadAttack}).
    */
   private startFlameWall(playerPos: Coordinate, castTick: number, visuals: VisualBatch): void {
-    if (!canSpawnOlmFlameWallAt(playerPos)) return;
+    if (!hasOlmFlameWallRoom(playerPos)) return;
     const corridorY = playerPos[1];
     const farWallX = this.side === 'east' ? OLM_ARENA_RECT.minX : OLM_ARENA_RECT.maxX;
     const stepX = this.side === 'east' ? 1 : -1;
@@ -2809,7 +2818,12 @@ export class GreatOlmEncounter implements Encounter {
         waiting.push(entry);
         continue;
       }
-      damages.push({ baseDamage: entry.damage, attackType: 'typeless', source: entry.source });
+      damages.push({
+        baseDamage: entry.damage,
+        attackType: 'typeless',
+        source: entry.source,
+        ...(entry.hpAtCalculation === undefined ? {} : { hpAtCalculation: entry.hpAtCalculation }),
+      });
     }
     this.pendingHazardDamage = waiting;
   }
@@ -2838,7 +2852,7 @@ export class GreatOlmEncounter implements Encounter {
     });
     let nextStats = player.stats;
     for (const skill of COMBAT_SKILLS) {
-      nextStats = withStatCurrent(nextStats, skill, Math.max(1, nextStats[skill].current - DEEP_BURN_STAT_DRAIN));
+      nextStats = withStatCurrent(nextStats, skill, drainStat(nextStats[skill].current, DEEP_BURN_STAT_DRAIN));
     }
     player.stats = nextStats;
     ctx.drainPlayerPrayer(DEEP_BURN_STAT_DRAIN);
@@ -3059,7 +3073,9 @@ export class GreatOlmEncounter implements Encounter {
    * through the teleport, and on the portal's tile every 2 ticks from cast + 2 (recordings: 18/19
    * casts, e.g. `cEhyuva1@2905`; the other ended early); the tile has no lasting effect. At cast + 8 a
    * player not already on the portal is moved onto it, and deterministic damage (`5 * d` in P1/P2,
-   * `floor(5.4 * d)` in empowered P3; 207/207 RuneLogs warps, uncapped at 50) lands a tick later.
+   * `floor(5.4 * d)` in empowered P3; 207/207 RuneLogs warps, uncapped at 50) lands a tick later,
+   * capped to the HP the player has at the warp, so eating on the next tick survives it (tick eating;
+   * great-olm-policy.md, Portal damage).
    * Olm does not heal from it (recordings: 19 casts). The portal can stand on a Flame Wall's tiles or
    * its corridor; a warp onto a wall tile that already blocks leaps the player off it at once
    * ({@link leapOffBlockingWallTile}).
@@ -3100,10 +3116,13 @@ export class GreatOlmEncounter implements Encounter {
       ctx.tickEvents.emit({ type: OLM_PORTAL_WARP_EVENT, position: [...this.livePlayerPos(ctx)] });
       ctx.teleportPlayer([portal.x, portal.y], player?.facing ?? 0);
       emitGameMessage(ctx.tickEvents, 'As you had no pairing... you are taken to a random spot.');
+      // Committed at the warp, before this tick's other hazards and queued hits land, as an NPC attack
+      // is calculated on its turn.
       this.pendingHazardDamage.push({
         tick: ctx.tick + 1,
         damage: olmPortalDamage(this.phase, d),
         source: 'OlmPortal',
+        ...(player ? { hpAtCalculation: player.vitals.hp } : {}),
       });
       this.leapOffBlockingWallTile(ctx, damages);
     }
@@ -3197,7 +3216,7 @@ export class GreatOlmEncounter implements Encounter {
    * Flame Walls, in the later delayed-action timing: at cast + 2 the wall tiles block and a player on one
    * leaps off it; at cast + 4 a Fire stands on each tile still blocking; at cast + 11 the walls and Fires
    * go, scorching a player still on the corridor row (great-olm-facts-spec.md). Douses open their tiles
-   * here, as does a Fire killed outright (an area spell's splash).
+   * here, as does a Fire gone or dead for any other reason (defensive: Fires cannot be attacked).
    */
   private stepFlameWalls(ctx: EncounterContext, damages: EnvironmentalDamage[]): void {
     let collisionChanged = this.stepPendingDouses(ctx);
@@ -3256,7 +3275,7 @@ export class GreatOlmEncounter implements Encounter {
   /**
    * A player on one of the wall's tiles as it starts to block takes 5-10 typeless and leaps one tile
    * away from the corridor, or into it where that tile is not open floor (the NE rock `(37, 52)`, the
-   * entrance row's walls) or is a wall tile that blocks or starts to: a forced move with seq 1114. The
+   * entrance row's walls; {@link flameWallLeapTile}): a forced move with seq 1114. The
    * game sends the hit and the chat line on this tick and the forced move the next (RSProx `sub-820`);
    * the simulator moves the player at once. A portal warp onto a blocking wall tile leaps the same way
    * ({@link leapOffBlockingWallTile}).
@@ -3270,11 +3289,32 @@ export class GreatOlmEncounter implements Encounter {
       source: 'OlmFlameWall',
     });
     emitGameMessage(ctx.tickEvents, 'You leap away from the flame, getting slightly scorched in the process.');
-    const outY = py < fw.corridorY ? py - 1 : py + 1;
-    const outKey = tileKey(px, outY);
-    const outsideOpen =
-      isOlmMainFloorTile(px, outY) && !this.blockedFireTiles.has(outKey) && !this.closingWallTiles(ctx).has(outKey);
-    ctx.forceMovePlayer([px, outsideOpen ? outY : fw.corridorY], { sequenceId: OLM_KNOCKBACK_SEQ });
+    ctx.forceMovePlayer(this.flameWallLeapTile(ctx, fw, [px, py]), { sequenceId: OLM_KNOCKBACK_SEQ });
+  }
+
+  /**
+   * One tile away from the corridor, else into it. Only overlapping walls (debug triggers can cast one
+   * while another stands) can close both: then the nearest open floor tile, so the player never ends
+   * the tick inside a wall (policy).
+   */
+  private flameWallLeapTile(ctx: EncounterContext, fw: FlameWallState, [px, py]: Coordinate): Coordinate {
+    const closing = this.closingWallTiles(ctx);
+    const open = ([x, y]: Coordinate) =>
+      isOlmMainFloorTile(x, y) && !this.blockedFireTiles.has(tileKey(x, y)) && !closing.has(tileKey(x, y));
+    const outward: Coordinate = [px, py < fw.corridorY ? py - 1 : py + 1];
+    const corridor: Coordinate = [px, fw.corridorY];
+    if (open(outward)) return outward;
+    if (open(corridor)) return corridor;
+    const span = OLM_ARENA_RECT.maxY - OLM_ARENA_RECT.minY;
+    for (let r = 1; r <= span; r++) {
+      for (let dy = r; dy >= -r; dy--) {
+        for (let dx = -r; dx <= r; dx++) {
+          const tile: Coordinate = [px + dx, py + dy];
+          if (Math.max(Math.abs(dx), Math.abs(dy)) === r && open(tile)) return tile;
+        }
+      }
+    }
+    return corridor;
   }
 
   /**

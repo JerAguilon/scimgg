@@ -43,7 +43,7 @@ import { DUKE_KIND, isRetiredEncounterKind, LEVIATHAN_KIND, VARDORVIS_KIND } fro
 import { DUKE_BILE_POOL_LOC_ID } from '../src/encounters/duke/constants';
 import { ENRAGE_HP } from '../src/encounters/duke/controls';
 import {
-  canSpawnOlmFlameWallAt,
+  hasOlmFlameWallRoom,
   OLM_FLAME_WALL_MAX_CORRIDOR_Y,
   OLM_FLAME_WALL_MIN_CORRIDOR_Y,
 } from '../src/encounters/greatOlm/constants';
@@ -139,6 +139,8 @@ const ENCOUNTER_DYNAMIC_COVERAGE: Readonly<Record<string, readonly string[]>> = 
   // The fight from the opening, then a run started at the enrage for the tornado and the pathfinder.
   [LEVIATHAN_KIND]: [...fightAndDeath(LEVIATHAN_KIND), 'leviathan enrage start'],
   great_olm: [...fightAndDeath('great_olm'), 'great_olm commands'],
+  // The respawn preset: Graardor appears after the lead-in and the sergeants attack within the fight.
+  bandos: fightAndDeath('bandos'),
 };
 
 const recorder = new ArchiveReadRecorder();
@@ -1344,7 +1346,7 @@ const ENCOUNTER_COMMANDS: Readonly<Record<string, readonly CommandCase[]>> = {
       outcome: 'flame wall fire NPCs spawned',
       produced: archetypeAdded('olm_fire_wall'),
       requires: {
-        met: (session) => canSpawnOlmFlameWallAt(session.engine.getState().playerPosition),
+        met: (session) => hasOlmFlameWallRoom(session.engine.getState().playerPosition),
         evidence: `player on rows ${OLM_FLAME_WALL_MIN_CORRIDOR_Y}-${OLM_FLAME_WALL_MAX_CORRIDOR_Y}, where a Flame Wall fits`,
       },
     },

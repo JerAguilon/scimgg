@@ -73,7 +73,7 @@ export interface EncounterHookEffect {
   /** Delta applied to player run energy (0-10000 scale). Negative = drain. */
   runEnergyDelta?: number;
   prayerPointsDelta?: number;
-  /** Levels drained from the player's current skill stats (floored at 0). */
+  /** Levels drained from the player's current skill stats (floored at 1, see `drainStat`). */
   playerStatDrains?: Readonly<Partial<Record<RestorableStat, number>>>;
   /** Additional splats emitted at the hook's normal timing (after the triggering damage splat). */
   playerHitsplats?: readonly { amount: number; hitsplatType: HitsplatType }[];
@@ -256,10 +256,40 @@ export interface InterfacePress {
  * encounter-specific state or use replay data as a command-routing API.
  */
 export type EncounterNpcInteraction = { readonly kind: 'npcInteraction'; readonly targetId: ActorId };
+/** A click on one of the encounter's interactable scenery objects, by its {@link EncounterLocInteractionTarget.key}. */
+export type EncounterLocInteraction = { readonly kind: 'locInteraction'; readonly key: string };
 export type EncounterInput =
   | { readonly kind: 'equipmentSlotClick'; readonly slot: EquipmentClickSlot }
   | ({ readonly kind: 'interfaceClick' } & EncounterInterfaceClick)
-  | EncounterNpcInteraction;
+  | EncounterNpcInteraction
+  | EncounterLocInteraction;
+
+/**
+ * A scenery object (a cache loc the map already draws) the player can click to use, declared by the
+ * encounter (`Encounter.getLocInteractionTargets`). The engine owns the walk and the interaction
+ * state; the encounter owns where the object is, where it can be used from, and what using it does.
+ *
+ * The click is a red-X interaction: while it is pending the player walks to the nearest approach
+ * tile the route search reaches (`findPathToAnyTile`), any walk, attack, talk or Take click replaces
+ * it, and an NPC the player stands under is held (docs/architecture/npc-combat-movement.md). It
+ * resolves on the tick the player stands on an approach tile after moving, through
+ * `Encounter.onLocInteraction`.
+ */
+export interface EncounterLocInteractionTarget {
+  /** Stable id of this object within the encounter. Recorded in replays, so never rename one. */
+  readonly key: string;
+  /** Cache loc id of the object as the map places it, for the viewport's click target. */
+  readonly locId: number;
+  /** South-west tile of the object's footprint, in simulation tiles. */
+  readonly position: Coordinate;
+  readonly sizeX: number;
+  readonly sizeY: number;
+  /** Menu text, shown as `<option> <name>`: the cache loc's name and its first option. */
+  readonly name: string;
+  readonly option: string;
+  /** Every tile the object can be used from. At least one. */
+  readonly approachTiles: readonly Coordinate[];
+}
 
 export interface NpcMovementRequest {
   npcId: string;
@@ -572,6 +602,13 @@ export interface EnvironmentalDamage {
    * is not a registered, living NPC, nothing is reflected.
    */
   recoilTargetId?: ActorId;
+  /**
+   * The player's HP when this hit was calculated, for a hit committed on an earlier tick than it lands:
+   * the damage, after protection-prayer mitigation, is capped to it, so healing in between can survive
+   * it (tick eating, docs/architecture/tick-eating.md). Absent, environmental damage is uncapped. Set it
+   * only where the hazard is known or decided to commit its damage early (Olm's portal).
+   */
+  hpAtCalculation?: number;
 }
 
 export interface EncounterTickResult {
@@ -934,6 +971,13 @@ export interface Encounter {
   acceptsInput?(input: EncounterInput, ctx: EncounterEngineContext): boolean;
   /** Resolve a claimed non-combat interaction once the player is adjacent to its NPC. */
   onNpcInteraction?(input: EncounterNpcInteraction, ctx: EncounterContext): void;
+  /**
+   * The scenery objects the player can use in this encounter. Static for the encounter's life: the
+   * viewport reads it for click targets and menu entries, the engine for routing.
+   */
+  getLocInteractionTargets?(): readonly EncounterLocInteractionTarget[];
+  /** Resolve an object interaction on the tick the player stands on one of its approach tiles. */
+  onLocInteraction?(input: EncounterLocInteraction, ctx: EncounterContext): void;
 
   getSnapshot(ctx: EncounterSnapshotContext): EncounterSnapshot;
   getOutcome(): EncounterOutcome;
